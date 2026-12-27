@@ -1,3 +1,4 @@
+import { KNOWLEDGE, initialContext, domainAnswer, contextualReply, followUpContext, fallbackResponse, SEMANTIC_LABELS } from './conversation.mjs';
 /** Pure input validation and response construction, independent of the DOM and models. */
 export const MAX_LENGTH = 500;
 export const MIN_CONFIDENCE = 0.35;
@@ -48,8 +49,8 @@ export function validatePrediction(prediction, labels) {
   return prediction;
 }
 
-function unscoredReply(answer, intent) {
-  return { answer, intent, sentiment: NOT_ANALYZED, intentScore: null, sentimentScore: null };
+function unscoredReply(answer, intent, context=initialContext()) {
+  return { answer, intent, sentiment: NOT_ANALYZED, intentScore: null, sentimentScore: null, context };
 }
 
 // Route complete social messages before model inference, and only trust
@@ -144,27 +145,52 @@ export function chooseTopic(intent, score, candidates) {
   return {topic:UNCERTAIN,score:null};
 }
 
-export function composeAnswer(topic, tone) {
-  let answer = topic === UNCERTAIN ? FALLBACK : FAQ[topic];
+export function composeAnswer(topic, tone, guidance=null) {
+  let answer = topic === UNCERTAIN ? FALLBACK : (guidance ?? FAQ[topic]);
   if (tone === 'negative') answer = "I'm sorry this has been frustrating. " + answer;
   else if (tone === 'positive' && topic !== GREETING) answer = 'Glad to help! ' + answer;
   return answer;
 }
 
-/** Pre: untrusted text and callable adapter. Post: structured answer or safe error. */
-export async function respond(text, adapter, onProgress = () => {}) {
-  try {
-    const clean = validateInput(text);
-    const {direct,candidates} = routeMessage(clean);
-    if (direct) return unscoredReply(direct.answer,direct.topic);
-    const intent = validatePrediction(await adapter.classify(clean, TOPICS, onProgress), TOPICS);
-    const sentiment = validatePrediction(await adapter.sentiment(clean, onProgress), SENTIMENTS);
-    const resolved = chooseTopic(intent.label,intent.score,candidates);
-    const answer = composeAnswer(resolved.topic,sentiment.label);
-    return { answer, intent: resolved.topic, sentiment: sentiment.label,
-      intentScore: resolved.score, sentimentScore: sentiment.score };
-  } catch (error) {
-    if (error instanceof InputError) return unscoredReply(error.message, INVALID_INPUT);
-    return unscoredReply('The AI models could not complete the request. Check your connection and try again.', UNAVAILABLE);
+
+async function conversationReply(clean,adapter,onProgress,context) {
+  const normalized=normalizeMessage(clean);
+  if(followUpContext(normalized,context)&&['when','how much','what documents','which documents','and when','how','and how'].includes(normalized)){
+    const d=domainAnswer(context.topic,normalized,context.detail);
+    return unscoredReply(d.answer,context.topic,{topic:context.topic,detail:d.detail,lastKind:'domain'});
+  }
+  let direct=contextualReply(normalized,context);
+  if(!direct&&normalized.split(' ').length>=3){
+    try{
+      const prediction=validatePrediction(await adapter.classify(clean,SEMANTIC_LABELS,onProgress),SEMANTIC_LABELS);
+      if(prediction.score>=.65)direct=contextualReply(normalized,context,prediction.label);
+    }catch{ /* Optional semantic routing has a safe fallback. */ }
+  }
+  const reply=direct??{answer:fallbackResponse(context),topic:OTHER};
+  return unscoredReply(reply.answer,reply.topic,{...context,lastKind:Object.hasOwn(KNOWLEDGE,reply.topic)?'domain':'outside'});
+}
+
+/** Pre: untrusted text, callable adapter and session context. Post: structured answer and next context or safe error. */
+export async function respond(text, adapter, onProgress=()=>{}, context=initialContext()) {
+  try{
+    const clean=validateInput(text);
+    const {direct,candidates}=routeMessage(clean);
+    if(direct){
+      if([OTHER,'help request'].includes(direct.topic)){
+        const routed=await conversationReply(clean,adapter,onProgress,context);
+        if(direct.topic===OTHER||routed.intent!==OTHER)return routed;
+      }
+      return unscoredReply(direct.answer,direct.topic,{...context,lastKind:'social'});
+    }
+    const intent=validatePrediction(await adapter.classify(clean,TOPICS,onProgress),TOPICS);
+    const sentiment=validatePrediction(await adapter.sentiment(clean,onProgress),SENTIMENTS);
+    const resolved=chooseTopic(intent.label,intent.score,candidates);
+    const d=resolved.topic===UNCERTAIN?null:domainAnswer(resolved.topic,normalizeMessage(clean));
+    return {answer:composeAnswer(resolved.topic,sentiment.label,d?.answer),intent:resolved.topic,
+      sentiment:sentiment.label,intentScore:resolved.score,sentimentScore:sentiment.score,
+      context:d?{topic:resolved.topic,detail:d.detail,lastKind:'domain'}:context};
+  }catch(error){
+    if(error instanceof InputError)return unscoredReply(error.message,INVALID_INPUT,context);
+    return unscoredReply('The AI models could not complete the request. Check your connection and try again.',UNAVAILABLE,context);
   }
 }

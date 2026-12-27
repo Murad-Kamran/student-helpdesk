@@ -2,6 +2,7 @@
 
 import gradio as gr
 from chatbot import INVALID_INPUT, StudentChatbot
+from conversation import ConversationContext
 from validation import MAX_LENGTH
 
 bot = StudentChatbot()
@@ -13,8 +14,8 @@ def format_prediction(label: str, score: float | None) -> str:
     return label.title() if score is None else f"{label.title()} ({score:.0%})"
 
 
-def send(message, history):
-    result = bot.respond(message)
+def send(message, history, context):
+    result = bot.respond(message, context)
     # Bound the conversation display; do not echo oversized or invalid input.
     history = list(history or [])[-MAX_HISTORY_MESSAGES:]
     if result.intent != INVALID_INPUT:
@@ -22,11 +23,12 @@ def send(message, history):
     history.append({"role": "assistant", "content": result.answer})
     intent = format_prediction(result.intent, result.intent_score)
     sentiment = format_prediction(result.sentiment, result.sentiment_score)
-    return "", history, intent, sentiment
+    return "", history, intent, sentiment, result.context
 
 
 with gr.Blocks(theme=gr.themes.Soft(primary_hue="indigo", neutral_hue="slate"),
                title="Student Helpdesk AI") as demo:
+    context = gr.State(ConversationContext())
     gr.Markdown("# Student Helpdesk AI\nAsk about university services in English.")
     with gr.Row():
         with gr.Column(scale=3):
@@ -54,9 +56,9 @@ with gr.Blocks(theme=gr.themes.Soft(primary_hue="indigo", neutral_hue="slate"),
                         "Do not share passwords or private student information.")
 
     for event in (submit.click, message.submit):
-        event(send, [message, chat], [message, chat, intent, sentiment],
+        event(send, [message, chat, context], [message, chat, intent, sentiment, context],
               concurrency_limit=1, concurrency_id="inference")
-    clear.click(lambda: ("", [], "", ""), outputs=[message, chat, intent, sentiment],
+    clear.click(lambda: ("", [], "", "", ConversationContext()), outputs=[message, chat, intent, sentiment, context],
                 queue=False)
 
 if __name__ == "__main__":

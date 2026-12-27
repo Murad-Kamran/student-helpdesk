@@ -34,3 +34,7 @@ The student reported that "Hello what are u doing" incorrectly returned examinat
 ## Generalized false-input handling
 
 The student identified a second conversational problem ("What are u"). Rather than add only a sentence-specific patch, the assistant separated normalization, whole-message social routing, university-topic evidence checks and prediction acceptance into small functions in both implementations. Unsupported and unclear input receives bounded help; a model topic that conflicts with a single clear topic cue cannot override it. Any rule-selected topic has no invented model confidence. The two suites passed locally (35 Python unittest cases and 36 Node.js cases), covering identity variants, off-topic questions, gibberish, mixed greetings, conflicting predictions and ambiguity. Rules cannot guarantee correct handling of every possible text.
+
+## Context-aware conversation upgrade
+
+The student reported that broad FAQ responses repeated portal instructions and failed to understand follow-up questions. The assistant extracted a shared knowledge file and conversation module, added per-session context, semantic routing for unclear messages, question-specific guidance and honest off-topic redirects. Nine regression tests were added to each implementation. Local verification: 44 Python and 45 Node tests passed. The bot cannot guarantee understanding every input or provide verified live dates.

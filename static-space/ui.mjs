@@ -1,4 +1,5 @@
 import { respond, MAX_LENGTH, INVALID_INPUT, UNAVAILABLE } from './logic.mjs';
+import { initialContext } from './conversation.mjs';
 import { adapter } from './models.mjs';
 
 const byId = id => document.getElementById(id);
@@ -6,6 +7,7 @@ const form = byId('form'), question = byId('question'), messages = byId('message
 const send = byId('send'), clear = byId('clear'), status = byId('status');
 const MAX_MESSAGES = 20;
 let busy = false;
+let context = initialContext();
 let requestSerial = 0;
 
 function addMessage(role, text) {
@@ -48,7 +50,8 @@ form.addEventListener('submit', async event => {
   try {
     const result = await respond(input, adapter, text => {
       if (busy && request === requestSerial) status.textContent = text;
-    });
+    }, context);
+    context = result.context;
     if (result.intent !== INVALID_INPUT) {
       addMessage('user', input.trim());
       question.value = '';
@@ -74,6 +77,7 @@ document.querySelectorAll('[data-prompt]').forEach(button => button.addEventList
   question.focus();
 }));
 clear.addEventListener('click', () => {
+  context = initialContext();
   messages.replaceChildren();
   addMessage('bot', "Hi! Ask me about university services.");
   question.value = '';

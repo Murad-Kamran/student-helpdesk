@@ -23,7 +23,7 @@ Apply modular construction, defensive programming, unit testing, Git and CI to a
 
 - Zero-shot classification selects an intent from the support categories using [DeBERTa v3 xsmall](https://huggingface.co/MoritzLaurer/deberta-v3-xsmall-zeroshot-v1.1-all-33).
 - Sentiment analysis estimates positive, neutral or negative tone using [Cardiff NLP RoBERTa](https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest).
-- Responses are selected from a reviewed FAQ knowledge base, with a tone-sensitive introduction. This is a focused helpdesk, not a general-purpose generative LLM.
+- Responses are selected from reviewed question-specific guidance, with a tone-sensitive introduction. Per-session context supports clarification and follow-up questions; optional semantic classification and topic-specific redirects handle unsupported requests. This is a focused helpdesk, not a general-purpose generative LLM.
 
 ## Architecture
 
@@ -56,7 +56,7 @@ Tests substitute AI model outputs to test the business logic deterministically w
 
 [Open the deployed chatbot](https://huggingface.co/spaces/Murad-Kamran/student-helpdesk) or [direct app](https://murad-kamran-student-helpdesk.static.hf.space/index.html).
 
-Standard Gradio Spaces required a paid plan for this account. The free deployed variant is in `static-space/`, using browser-side Transformers.js and MobileBERT plus RoBERTa ONNX models. The original Python/Gradio implementation and its 35 PyTest-compatible tests remain intact. The browser variant has 36 separate Node tests. Models download on first inference; predictions can be incorrect.
+Standard Gradio Spaces required a paid plan for this account. The free deployed variant is in `static-space/`, using browser-side Transformers.js and MobileBERT plus RoBERTa ONNX models. The original Python/Gradio implementation and its 44 PyTest-compatible tests remain intact. The browser variant has 45 separate Node tests. Models download on first inference; predictions can be incorrect.
 
 ## Deployment of original Python prototype
 

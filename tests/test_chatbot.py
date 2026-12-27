@@ -4,7 +4,8 @@ import unittest
 
 from chatbot import StudentChatbot
 from validation import InputError, PredictionError, MAX_LENGTH, validate_input, validate_prediction
-from faq import FAQ, FALLBACK, IDENTITY_REPLY, OUT_OF_SCOPE_REPLY
+from faq import FAQ, FALLBACK, IDENTITY_REPLY
+from conversation import ConversationContext, SEMANTIC_LABELS
 
 
 def model_for(label="admissions and applications", score=0.91):
@@ -42,11 +43,12 @@ class ChatbotTests(unittest.TestCase):
                 self.assertEqual(result.intent, "assistant information")
                 self.assertIsNone(result.intent_score)
 
-    def test_unsupported_text_does_not_call_models(self):
+    def test_unsupported_text_has_safe_response_even_if_model_fails(self):
         for text in ("What's the weather?", "asdfghjkl", "Who won the cricket results?", "Write me a poem", "2+2 equals what"):
             with self.subTest(text=text):
                 result = StudentChatbot(fail, fail, lambda _: "en").respond(text)
-                self.assertEqual(result.answer, OUT_OF_SCOPE_REPLY)
+                self.assertEqual(result.intent, "unrelated or other question")
+                self.assertTrue(result.answer)
                 self.assertIsNone(result.intent_score)
 
     def test_social_closing_and_help(self):
@@ -101,7 +103,7 @@ class ChatbotTests(unittest.TestCase):
     def test_valid_admissions(self):
         result = bot_for().respond("How do I apply for admission?")
         self.assertEqual(result.intent, "admissions and applications")
-        self.assertEqual(result.answer, FAQ[result.intent])
+        self.assertIn("confirmation number", result.answer)
 
     def test_fee_category(self):
         result = bot_for(intent="tuition fees and payments").respond("Fees?")
@@ -112,7 +114,8 @@ class ChatbotTests(unittest.TestCase):
         for category, prompt in zip(list(FAQ)[:6], prompts):
             with self.subTest(category=category):
                 result = bot_for(intent=category).respond(prompt)
-                self.assertEqual(result.answer, FAQ[category])
+                self.assertEqual(result.intent, category)
+                self.assertTrue(result.answer)
 
     def test_negative_sentiment(self):
         result = bot_for(tone="negative").respond("I hate these fees")
@@ -174,6 +177,55 @@ class ChatbotTests(unittest.TestCase):
     def test_invalid_adapter(self):
         with self.assertRaises(TypeError):
             StudentChatbot(classifier=None)
+
+
+    def test_result_date_and_followup(self):
+        bot = bot_for(intent="examinations and results")
+        result = bot.respond("When exam result came out")
+        self.assertIn("won't guess", result.answer)
+        followup = bot.respond("What u mean", result.context)
+        self.assertIn("exam session", followup.answer)
+
+    def test_complaint_mentions_prior_topic(self):
+        bot = bot_for(intent="examinations and results")
+        result = bot.respond("timetable")
+        complaint = bot.respond("what u do u cant answer a question", result.context)
+        self.assertIn("wasn't helpful", complaint.answer)
+        self.assertIn("examinations", complaint.answer)
+
+    def test_off_topic_is_specific(self):
+        result = bot_for().respond("Who won the cricket match?")
+        self.assertIn("sports scores", result.answer)
+
+    def test_gibberish_and_explanation(self):
+        bot = bot_for()
+        result = bot.respond("asdbhaBDHA")
+        self.assertIn("rephrase", result.answer)
+        followup = bot.respond("What u mean", result.context)
+        self.assertIn("university processes", followup.answer)
+
+    def test_informal_capabilities(self):
+        self.assertIn("I help with university", bot_for().respond("what u do").answer)
+
+    def test_fee_concern_specific(self):
+        result = bot_for("tuition fees and payments", "negative").respond("I am upset about my tuition fees.")
+        self.assertIn("narrow down", result.answer)
+
+    def test_admission_followup_documents(self):
+        bot = bot_for()
+        result = bot.respond("How do I apply for admission?")
+        followup = bot.respond("what documents", result.context)
+        self.assertIn("transcripts", followup.answer)
+
+    def test_semantic_complaint(self):
+        bot = bot_for(SEMANTIC_LABELS[2])
+        self.assertIn("wasn't helpful", bot.respond("This exchange is going nowhere").answer)
+
+    def test_context_isolated_and_errors_preserve_it(self):
+        bot = bot_for()
+        first = bot.respond("Admission?")
+        self.assertEqual(bot.respond("", first.context).context, first.context)
+        self.assertEqual(bot.respond("hello", ConversationContext()).context.topic, "")
 
 
 if __name__ == "__main__":

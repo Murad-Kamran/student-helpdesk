@@ -100,9 +100,9 @@ def choose_topic(intent: str, score: float, candidates: tuple[str, ...]) -> tupl
     return UNCERTAIN, None
 
 
-def compose_answer(topic: str, tone: str) -> str:
+def compose_answer(topic: str, tone: str, guidance: str | None = None) -> str:
     """Pre: resolved topic and validated sentiment. Post: appropriate guidance."""
-    answer = FALLBACK if topic == UNCERTAIN else FAQ[topic]
+    answer = FALLBACK if topic == UNCERTAIN else (guidance or FAQ[topic])
 
     if tone == "negative":
         answer = "I'm sorry this has been frustrating. " + answer

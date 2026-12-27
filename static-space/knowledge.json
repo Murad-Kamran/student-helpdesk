@@ -1,0 +1,200 @@
+{
+  "admissions and applications": {
+    "default": "To apply, choose a program, confirm the eligibility criteria, complete its application form, upload or submit the required documents, and pay any applicable application fee. What program are you interested in?",
+    "details": [
+      {
+        "id": "documents",
+        "pattern": "documents?|papers?|certificates?|transcript|identification|cnic",
+        "answer": "Common application documents include academic transcripts or result cards, identification, recent photographs and any required test scores. The exact list varies by program. Which program are you applying for?",
+        "explain": "I mean prepare evidence of your previous education and identity first; the exact required documents depend on your chosen program."
+      },
+      {
+        "id": "deadline",
+        "pattern": "when|dates?|deadline|last date|open|close",
+        "answer": "Application dates vary by university, program and intake. I don't have a verified admission calendar. Which university, program and intake (spring or fall) do you mean?",
+        "explain": "I need the university and intake because each admission round can have different opening and closing dates."
+      },
+      {
+        "id": "eligibility",
+        "pattern": "eligib\\w*|merit|entry test|entrance test|requirements?|minimum marks|aggregate",
+        "answer": "Admission eligibility normally depends on your previous qualification, grades and any required entry test. Merit and minimum requirements vary by program. Which degree or program are you applying for?",
+        "explain": "Eligibility means the minimum qualifications needed to apply; merit determines selection among eligible applicants."
+      },
+      {
+        "id": "process",
+        "pattern": "apply|applying|application|admission process|how",
+        "answer": "First choose your program and check its eligibility. Next fill out the application, submit academic and identification documents, take any required test, and pay the application fee if required. Keep the confirmation number. Which program are you applying for?",
+        "explain": "The process is program selection, eligibility check, application form, supporting documents, and any required test or fee."
+      }
+    ]
+  },
+  "tuition fees and payments": {
+    "default": "I can guide you through your fee voucher, payment procedure, deadlines and installment options. Are you asking how to pay, how much is due, or how to resolve a fee problem?",
+    "details": [
+      {
+        "id": "installments",
+        "pattern": "installments?|instalments?|afford|financial difficulty|cannot pay|can not pay|too expensive|high fees|reduce",
+        "answer": "If you cannot pay the full amount, ask student accounts whether installments, a deadline extension or approved financial assistance are available. Prepare your fee voucher and a short explanation of your situation. Do you need installments or a fee reduction?",
+        "explain": "I mean your accounts office may have a formal payment arrangement; it is not guaranteed, and you should apply before the deadline."
+      },
+      {
+        "id": "refund",
+        "pattern": "refund|duplicate|double payment|paid twice|incorrect|wrong fee|overcharg\\w*",
+        "answer": "Keep your payment receipt and voucher, compare the amount charged with the official fee breakdown, and request a correction or refund from student accounts. Was the amount incorrect, or did you pay twice?",
+        "explain": "Keep evidence of the charge and payment so the accounts team can investigate the discrepancy."
+      },
+      {
+        "id": "amount",
+        "pattern": "how much|amount|cost|total|fee structure|breakdown",
+        "answer": "Fees depend on your program, semester, credit hours and any scholarships or charges. I don't have your fee records, so I cannot quote an exact amount. Which university and program, and are you asking about tuition alone or total fees?",
+        "explain": "The total may contain tuition and separate registration, lab or other charges; I need the official fee schedule to give an amount."
+      },
+      {
+        "id": "deadline",
+        "pattern": "when|deadline|due date|late|fine",
+        "answer": "The due date and late-payment policy depend on the university and semester. Use the date printed on your current fee voucher. If you may miss it, contact accounts before the deadline for an approved extension. Which semester's payment is this?",
+        "explain": "The voucher's due date is the authoritative date; an extension must be approved rather than assumed."
+      },
+      {
+        "id": "payment",
+        "pattern": "pay|voucher|challan|receipt|bank|online",
+        "answer": "Obtain your current fee voucher, verify your roll number and amount, pay using an approved method printed on the voucher, and save the receipt. If payment is not reflected, give the receipt reference to student accounts. Do you have the voucher already?",
+        "explain": "The voucher identifies the specific payment, and the receipt is your evidence if the payment is not recorded."
+      },
+      {
+        "id": "concern",
+        "pattern": "upset|angry|frustrat\\w*|hate|problem|issue|worried|unfair|complain\\w*",
+        "answer": "Let's narrow down the issue. Is your concern high tuition, an incorrect fee voucher, the payment deadline, or installment options? I can guide you through the appropriate next step.",
+        "explain": "I need to identify the specific fee problem first so I can give you the right guidance instead of a generic reply."
+      }
+    ]
+  },
+  "examinations and results": {
+    "default": "I can help with exam schedules, result announcements, transcripts and rechecking. Do you need the examination date sheet, result publication date, or help with a particular result?",
+    "details": [
+      {
+        "id": "rechecking",
+        "pattern": "recheck|rechecking|recount|appeal|discrepanc\\w*|wrong marks|incorrect marks",
+        "answer": "For a result discrepancy, save your result, note the course and exam session, and apply through the university's official rechecking or review procedure before its deadline. Rechecking rules do not always include re-marking. Which course or issue is involved?",
+        "explain": "A recheck often verifies totaling or recording; whether the work itself is reassessed depends on the institution's rules."
+      },
+      {
+        "id": "transcript",
+        "pattern": "transcript|grade report|degree record",
+        "answer": "A transcript records your courses, grades and credits. Request an official copy through the examination or registrar service; verify your student ID and any required fee. Do you need an official transcript or just semester grades?",
+        "explain": "An official transcript is a university-issued record, distinct from an informal screenshot of grades."
+      },
+      {
+        "id": "result_date",
+        "pattern": "(?:result|results|grades|marks).*(?:when|out|date|announce|release|publish|show)|(?:when|date|release|announce|publish).*(?:result|results|grades|marks)",
+        "answer": "Result publication depends on the university, exam type and semester. I don't have a verified announcement date, so I won't guess. Which university and semester, and are these midterm or final results?",
+        "explain": "I mean the actual release date depends on which exam session you took. I need that information before I can guide you more precisely."
+      },
+      {
+        "id": "timetable",
+        "pattern": "timetable|date sheet|datesheet|schedule|exam date|exam time",
+        "answer": "An examination timetable lists the date, time, course and exam venue for each paper. Is this your examination date sheet or regular class timetable? Which semester and program?",
+        "explain": "An exam date sheet is different from a regular class schedule; both depend on your program and semester."
+      },
+      {
+        "id": "results",
+        "pattern": "results?|marks?|grades?|gpa|cgpa",
+        "answer": "When results are released, match your student ID, course codes and grades against the official record. If something is missing, note the course and exam session so the examination office can resolve it. Are you asking when results will be released or how to view your grades?",
+        "explain": "I can explain how to read your results or help with publication and missing grades; the official result itself must come from your university."
+      }
+    ]
+  },
+  "scholarships and financial aid": {
+    "default": "Scholarships can be merit-based, need-based or linked to a specific program. Compare the eligibility and coverage, prepare supporting documents, and apply before the relevant deadline. Are you seeking merit-based or financial-need assistance?",
+    "details": [
+      {
+        "id": "docs",
+        "pattern": "documents?|income|evidence|certificate|proof",
+        "answer": "Scholarship documents commonly include academic records, identification and, for need-based aid, evidence of household income or expenses. Use the specific scholarship's checklist. Are you applying for merit or need-based aid?",
+        "explain": "Different scholarship types require different evidence; need-based applications often ask for financial documents."
+      },
+      {
+        "id": "eligibility",
+        "pattern": "eligib\\w*|merit|need based|qualify|criteria|requirements",
+        "answer": "Merit awards usually consider academic performance; need-based awards consider financial circumstances. Some have program or enrollment restrictions. Which kind of scholarship are you interested in?",
+        "explain": "Merit and financial need are different eligibility routes; meeting one does not automatically guarantee an award."
+      },
+      {
+        "id": "deadline",
+        "pattern": "when|date|deadline|last date",
+        "answer": "Scholarship deadlines vary by award and semester. I don't have a verified award schedule. Which university and scholarship scheme are you referring to?",
+        "explain": "The specific award and semester determine the timeline."
+      },
+      {
+        "id": "apply",
+        "pattern": "apply|application|process|how",
+        "answer": "Identify available awards, compare eligibility and coverage, gather supporting documents, submit the application by its deadline, and keep the confirmation. Are you looking for merit-based aid, need-based aid, or a fee waiver?",
+        "explain": "The application starts by selecting an award you qualify for, then submitting its required evidence."
+      }
+    ]
+  },
+  "courses and registration": {
+    "default": "Course registration normally involves checking your study plan and prerequisites, selecting available sections, avoiding timetable conflicts, and submitting your selection for approval. Are you registering, choosing an elective, or changing a course?",
+    "details": [
+      {
+        "id": "schedule",
+        "pattern": "timetable|class schedule|classes|sections",
+        "answer": "A class timetable lists course sections, class times and rooms. Choose sections that fit your study plan without conflicts. Which program and semester are you checking?",
+        "explain": "Course sections can have different lecture times; choose one that does not overlap with your other classes."
+      },
+      {
+        "id": "change",
+        "pattern": "add drop|drop|withdraw|change",
+        "answer": "Before adding or dropping a course, check the applicable deadline, prerequisite and credit-hour requirements. Ask your academic adviser if the change affects progression or fees. Which course do you want to change?",
+        "explain": "An approved add/drop period lets you change selections, but withdrawal rules and consequences may differ."
+      },
+      {
+        "id": "prerequisite",
+        "pattern": "prerequisite|credit hours|electives?|study plan",
+        "answer": "Use your program study plan to check required subjects, completed prerequisites and remaining credit requirements. Select electives that meet your degree rules and interests. Which semester or elective are you deciding about?",
+        "explain": "A prerequisite is a course or condition you must complete before registering for another course."
+      },
+      {
+        "id": "register",
+        "pattern": "register|registration|enrol|select|how",
+        "answer": "Choose courses from your approved study plan, check prerequisites and available sections, avoid timetable conflicts, and submit registration before the deadline. Save the registration confirmation. Which semester are you registering for?",
+        "explain": "Registration is the formal selection of courses and sections for the semester."
+      }
+    ]
+  },
+  "campus facilities and student services": {
+    "default": "Student services can help with library access, accommodation, transportation, student ID cards and wellbeing support. Which service do you need, and on which campus?",
+    "details": [
+      {
+        "id": "library",
+        "pattern": "library|libraries|borrow|books",
+        "answer": "For library access, bring your student ID and check the borrowing rules. Search the library catalogue for the book or resource you need, and note any return date. Are you asking about book borrowing or digital resources?",
+        "explain": "Your student ID usually confirms eligibility; borrowing periods and access rules depend on the library."
+      },
+      {
+        "id": "hostel",
+        "pattern": "hostel|accommodation|room|housing",
+        "answer": "For accommodation, ask about availability, eligibility, fees, application requirements and move-in dates. Avoid paying a deposit until you have verified the official process. Which campus and type of accommodation do you need?",
+        "explain": "Hostel places and charges vary; the official accommodation service can confirm availability."
+      },
+      {
+        "id": "transport",
+        "pattern": "transport|shuttle|bus|route",
+        "answer": "Campus transport normally operates by assigned routes, stops and schedules. Find your campus and preferred route, then ask the transport office about availability, registration and charges. Which campus and area are you travelling from?",
+        "explain": "The route and timetable depend on your start location and campus."
+      },
+      {
+        "id": "id",
+        "pattern": "student id|id card|card lost",
+        "answer": "If your student card is lost or damaged, report this to student services and request a replacement. Be ready to verify your student identity and follow any applicable replacement procedure. Is your card lost or do you need your first card?",
+        "explain": "Student services must verify your identity before issuing a replacement."
+      },
+      {
+        "id": "wellbeing",
+        "pattern": "counsel|wellbeing|support",
+        "answer": "Student support or counselling services can help with academic stress and personal difficulties. You can ask for a confidential appointment and clarify how bookings work. Are you looking for academic advice or student wellbeing support?",
+        "explain": "Student wellbeing services can help you find support; academic advisers can assist with study-specific concerns."
+      }
+    ]
+  }
+}

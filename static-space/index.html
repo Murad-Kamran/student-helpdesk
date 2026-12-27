@@ -9,7 +9,7 @@
 <body>
 <main class="shell">
   <header>
-    <div class="brand"><span class="mark" aria-hidden="true">🎓</span><div><h1>Student Helpdesk AI</h1><p>University services, one question at a time.</p></div></div>
+    <div class="brand"><span class="mark" aria-hidden="true">🎓</span><div><h1>Student Helpdesk AI</h1><p>Context-aware university support.</p></div></div>
     <span class="online"><span></span> Browser-based AI</span>
   </header>
   <div class="layout">
@@ -35,7 +35,7 @@
         <div class="metric"><span>Detected topic</span><strong id="topic">Not analyzed</strong><div class="meter"><div id="intent-bar"></div></div><small id="intent-score">—</small></div>
         <div class="metric"><span>Student sentiment</span><strong id="sentiment">Not analyzed</strong><div class="meter"><div id="sentiment-bar"></div></div><small id="sentiment-score">—</small></div>
       </section>
-      <section class="panel details"><h2>How it works</h2><div><b>01</b><p><strong>Intent classification</strong><br>MobileBERT identifies the topic.</p></div><div><b>02</b><p><strong>Sentiment analysis</strong><br>RoBERTa estimates the student's tone.</p></div><p class="note">Models run on your device. Confidence scores are estimates, not verified accuracy. Use English only; do not share passwords or private records. Guidance is general, not official university policy.</p></section>
+      <section class="panel details"><h2>How it works</h2><div><b>01</b><p><strong>Intent classification</strong><br>MobileBERT identifies the topic or conversational intent.</p></div><div><b>02</b><p><strong>Sentiment analysis</strong><br>RoBERTa estimates the student's tone.</p></div><p class="note">Follow-up questions use the recent topic; unrelated questions receive a relevant redirect. Models run on your device. Confidence scores are estimates, not verified accuracy. Use English only; do not share passwords or private records. Guidance is general, not official university policy.</p></section>
     </aside>
   </div>
   <footer>Software Construction and Development · Open-Ended Lab <a href="https://github.com/Murad-Kamran/student-helpdesk">Source code ↗</a></footer>
