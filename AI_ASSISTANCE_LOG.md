@@ -30,3 +30,7 @@ GitHub upload was performed by the student. GitHub Actions run #1 succeeded (27 
 ## Greeting regression fix
 
 The student reported that "Hello what are u doing" incorrectly returned examinations guidance. The assistant added an exact-match social-message rule before model inference in both implementations. It deliberately leaves mixed greetings with substantive questions to the classifiers and returns no fabricated confidence scores. Two new regression tests per implementation passed: 29 Python tests and 20 browser logic tests.
+
+## Generalized false-input handling
+
+The student identified a second conversational problem ("What are u"). Rather than add only a sentence-specific patch, the assistant separated normalization, whole-message social routing, university-topic evidence checks and prediction acceptance into small functions in both implementations. Unsupported and unclear input receives bounded help; a model topic that conflicts with a single clear topic cue cannot override it. Any rule-selected topic has no invented model confidence. The two suites passed locally (35 Python unittest cases and 36 Node.js cases), covering identity variants, off-topic questions, gibberish, mixed greetings, conflicting predictions and ambiguity. Rules cannot guarantee correct handling of every possible text.

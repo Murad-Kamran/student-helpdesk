@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 
-from faq import FAQ, GREETING, compose_answer, is_casual_greeting
+from faq import FAQ, choose_topic, compose_answer, route_message
 from models import classify_intent, analyze_sentiment, detect_language
 from validation import InputError, LanguageDetector, Prediction, validate_input, validate_prediction
 
@@ -55,8 +55,10 @@ class StudentChatbot:
         """Pre: untrusted message. Post: structured response or safe error."""
         try:
             clean = validate_input(text, self.language_detector)
-            if is_casual_greeting(clean):
-                return Reply(FAQ[GREETING], GREETING, NOT_ANALYZED)
+            direct, candidates = route_message(clean)
+            if direct is not None:
+                answer, topic = direct
+                return Reply(answer, topic, NOT_ANALYZED)
             (intent, intent_score), (tone, tone_score) = self._predict(clean)
         except InputError as error:
             return Reply.error(str(error), INVALID_INPUT)
@@ -66,5 +68,6 @@ class StudentChatbot:
             return Reply.error("The AI service is temporarily unavailable. Please try again.",
                                UNAVAILABLE)
 
-        answer, topic = compose_answer(intent, intent_score, tone)
-        return Reply(answer, topic, tone, intent_score, tone_score)
+        topic, accepted_score = choose_topic(intent, intent_score, candidates)
+        answer = compose_answer(topic, tone)
+        return Reply(answer, topic, tone, accepted_score, tone_score)

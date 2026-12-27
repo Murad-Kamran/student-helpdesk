@@ -52,33 +52,117 @@ function unscoredReply(answer, intent) {
   return { answer, intent, sentiment: NOT_ANALYZED, intentScore: null, sentimentScore: null };
 }
 
-export function composeAnswer(intent, confidence, tone) {
-  const topic = confidence < MIN_CONFIDENCE ? 'uncertain' : intent;
-  let answer = topic === 'uncertain' ? FALLBACK : FAQ[topic];
-  if (tone === 'negative') answer = "I'm sorry this has been frustrating. " + answer;
-  else if (tone === 'positive' && topic !== 'greetings and thanks') answer = 'Glad to help! ' + answer;
-  return { answer, topic };
+// Route complete social messages before model inference, and only trust
+// university-topic predictions supported by the wording of the question.
+const SOCIAL_PATTERNS = Object.freeze([
+  [
+    "assistant information",
+    "I was developed as a software construction lab project using pre-trained Hugging Face models and modular student-helpdesk logic.",
+    "who (?:made|created|built|developed) you"
+  ],
+  [
+    "assistant information",
+    "I identify university topics with a pre-trained AI classifier, analyze sentiment, and use reviewed FAQ guidance to respond. I also recognize common greetings and reject unsupported questions.",
+    "how do you work|how were you made|how are you made"
+  ],
+  [
+    "assistant information",
+    "I'm Student Helpdesk AI, a virtual university support assistant. I can explain admissions, fees, exams, scholarships, course registration and campus services. I'm not a human or a general-purpose AI assistant.",
+    "(?:what|who) (?:are|is) you|what is your (?:name|purpose|role)|what do you do|what can you (?:do|help(?: me)? with)|how (?:do you work|can you help(?: me)?)|are you (?:a (?:bot|robot|chatbot|human)|real|an ai|ai)|who (?:made|created|built|developed) you|tell me about yourself|introduce yourself|what are your capabilities"
+  ],
+  [
+    "greetings and thanks",
+    "Hello! I can help with admissions, fees, exams, scholarships, courses and campus services. What would you like to know?",
+    "(?:hi|hello|hey|good morning|good afternoon|good evening|assalam o alaikum|salam)|how are you(?: doing)?|what are you doing|how is it going|what is up|nice to meet you"
+  ],
+  [
+    "greetings and thanks",
+    "You're welcome! Let me know if you have another university question.",
+    "(?:thanks|thank you|thanks a lot|thank you very much|thx|ty|much appreciated|ok|okay|alright|got it)"
+  ],
+  [
+    "farewell",
+    "Goodbye! Feel free to return whenever you need help with university services.",
+    "(?:bye|goodbye|see you|take care|good night|bye bye)"
+  ],
+  [
+    "help request",
+    "Of course! Tell me what you need help with: admission, fees, exams, scholarships, course registration or campus services.",
+    "(?:help(?: me)?|can you help(?: me)?|i need help|help(?: me)? please|please help(?: me)?|i have a question|i am confused|i do not understand|i do not know|tell me more)"
+  ]
+]);
+const TOPIC_HINTS = Object.freeze({
+  "admissions and applications": "admissions?|university application|application form|applicants?|eligibility|entry test|entrance test|merit|enrol(?:l)?ment|enrol(?:l)?|join (?:the |this |your )?university",
+  "tuition fees and payments": "fees?|tuition|voucher|student payments?|payment deadline|accounts office|fee challan|installments?|instalments?",
+  "examinations and results": "exams?|examinations?|results?|grades?|marks?|timetable|transcript|gpa|cgpa|midterms?|final exams?|rechecking|resit",
+  "scholarships and financial aid": "scholarships?|financial aid|financial assistance|bursar(?:y|ies)|fee waiver|grants?|funding",
+  "courses and registration": "courses?|subjects?|registration|register|prerequisites?|electives?|study plan|credit hours?|semester|class schedule|add drop",
+  "campus facilities and student services": "campus|library|libraries|hostels?|accommodation|student affairs|student services|transport|shuttle|cafeteria|student id|counsel(?:l)?ing"
+});
+const OFF_TOPIC_CONTEXT = new RegExp("\\b(?:weather forecast|stock market|football results?|cricket results?|match results?|lottery results?|election results?|apply sunscreen|payment for groceries|movie reviews?|recipe for|solve (?:this |a )?(?:math|equation)|write (?:me )?(?:a )?(?:poem|joke|story))\\b");
+const SOCIAL_PREFIX = new RegExp("^(?:hi|hello|hey|good morning|good afternoon|good evening|salam) +");
+const OTHER = "unrelated or other question";
+const OUT_OF_SCOPE_REPLY = "I can help with university services, but I may not understand unrelated or unclear messages. Try asking about admissions, tuition fees, exams, scholarships, course registration or campus facilities.";
+const UNCERTAIN = 'uncertain';
+
+export function normalizeMessage(text) {
+  const aliases = {u:'you',r:'are',ur:'your',wht:'what',whats:'what is',plz:'please',pls:'please'};
+  return text.toLowerCase().replace(/’/g, "'")
+    .replace(/\bwhat's\b/g,'what is').replace(/\bwho's\b/g,'who is')
+    .replace(/\bhow's\b/g,'how is').replace(/\bdon't\b/g,'do not')
+    .replace(/\bi'm\b/g,'i am').replace(/[^a-z0-9 ]/g,' ').trim()
+    .split(/\s+/).map(word => Object.hasOwn(aliases,word) ? aliases[word] : word).join(' ');
 }
 
-/** Recognize complete social messages, without swallowing substantive questions. */
-export function isCasualGreeting(text) {
-  const normalized = text.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim().replace(/\s+/g, ' ');
-  const greeting = '(?:hi|hello|hey|good morning|good afternoon|good evening)';
-  const smallTalk = '(?:how are (?:you|u)|what are (?:you|u) doing|what do (?:you|u) do|what can (?:you|u) do|how is it going)';
-  const thanks = '(?:thanks|thank you|thank u)';
-  return new RegExp(`^(?:${greeting}(?: ${smallTalk})?|${smallTalk}|${thanks})$`).test(normalized);
+function socialReply(normalized) {
+  const withoutPrefix = normalized.replace(SOCIAL_PREFIX,'');
+  for (const [topic,answer,pattern] of SOCIAL_PATTERNS) {
+    const regex = new RegExp(`^(?:${pattern})$`);
+    if (regex.test(normalized) || regex.test(withoutPrefix)) return {answer,topic};
+  }
+  return null;
+}
+
+function supportedTopics(normalized) {
+  return Object.entries(TOPIC_HINTS).filter(([,pattern]) =>
+    new RegExp(`\\b(?:${pattern})\\b`).test(normalized)
+  ).map(([topic]) => topic);
+}
+
+export function routeMessage(text) {
+  const normalized = normalizeMessage(text);
+  const direct = socialReply(normalized);
+  if (direct) return {direct,candidates:[]};
+  const candidates = OFF_TOPIC_CONTEXT.test(normalized) ? [] : supportedTopics(normalized);
+  if (!candidates.length) return {direct:{answer:OUT_OF_SCOPE_REPLY,topic:OTHER},candidates:[]};
+  return {direct:null,candidates};
+}
+
+export function chooseTopic(intent, score, candidates) {
+  if (candidates.includes(intent) && score >= MIN_CONFIDENCE) return {topic:intent,score};
+  if (candidates.length === 1) return {topic:candidates[0],score:null};
+  return {topic:UNCERTAIN,score:null};
+}
+
+export function composeAnswer(topic, tone) {
+  let answer = topic === UNCERTAIN ? FALLBACK : FAQ[topic];
+  if (tone === 'negative') answer = "I'm sorry this has been frustrating. " + answer;
+  else if (tone === 'positive' && topic !== GREETING) answer = 'Glad to help! ' + answer;
+  return answer;
 }
 
 /** Pre: untrusted text and callable adapter. Post: structured answer or safe error. */
 export async function respond(text, adapter, onProgress = () => {}) {
   try {
     const clean = validateInput(text);
-    if (isCasualGreeting(clean)) return unscoredReply(FAQ[GREETING], GREETING);
+    const {direct,candidates} = routeMessage(clean);
+    if (direct) return unscoredReply(direct.answer,direct.topic);
     const intent = validatePrediction(await adapter.classify(clean, TOPICS, onProgress), TOPICS);
     const sentiment = validatePrediction(await adapter.sentiment(clean, onProgress), SENTIMENTS);
-    const { answer, topic } = composeAnswer(intent.label, intent.score, sentiment.label);
-    return { answer, intent: topic, sentiment: sentiment.label,
-      intentScore: intent.score, sentimentScore: sentiment.score };
+    const resolved = chooseTopic(intent.label,intent.score,candidates);
+    const answer = composeAnswer(resolved.topic,sentiment.label);
+    return { answer, intent: resolved.topic, sentiment: sentiment.label,
+      intentScore: resolved.score, sentimentScore: sentiment.score };
   } catch (error) {
     if (error instanceof InputError) return unscoredReply(error.message, INVALID_INPUT);
     return unscoredReply('The AI models could not complete the request. Check your connection and try again.', UNAVAILABLE);

@@ -20,8 +20,8 @@ test('reject boolean score',()=>assert.throws(()=>validatePrediction({label:'neu
 test('admissions response',async()=>assert.equal((await respond('Admissions?',fake())).answer,FAQ['admissions and applications']));
 test('negative empathy',async()=>assert.match((await respond('Fees?',fake('tuition fees and payments','negative'))).answer,/I'm sorry/));
 test('positive tone',async()=>assert.match((await respond('Fees?',fake('tuition fees and payments','positive'))).answer,/Glad to help/));
-test('low confidence fallback',async()=>assert.equal((await respond('Help',fake(undefined,'neutral',.1))).intent,'uncertain'));
-test('safe adapter error',async()=>assert.equal((await respond('Help',{classify:async()=>{throw Error('internal');}})).intent,UNAVAILABLE));
+test('low confidence fallback',async()=>assert.equal((await respond('Admissions and fees',fake(undefined,'neutral',.1))).intent,'uncertain'));
+test('safe adapter error',async()=>assert.equal((await respond('Fees',{classify:async()=>{throw Error('internal');}})).intent,UNAVAILABLE));
 test('invalid input skips model',async()=>assert.equal((await respond('',{classify:()=>assert.fail('called')})).intent,INVALID_INPUT));
 
 test('casual greeting bypasses classifier',async()=>{
@@ -33,4 +33,39 @@ test('casual greeting bypasses classifier',async()=>{
 test('greeting plus substantive question uses models',async()=>{
   const result=await respond('Hi, how do I pay fees?',fake('tuition fees and payments'));
   assert.equal(result.intent,'tuition fees and payments');
+});
+
+const never = {classify:()=>assert.fail('model should not be called'),sentiment:()=>assert.fail('model should not be called')};
+for(const prompt of ['What are u','Who are you?',"What's your name",'what can u do','Hey what are u']) {
+  test('assistant identity: '+prompt,async()=>{
+    const result=await respond(prompt,never);
+    assert.equal(result.intent,'assistant information');
+    assert.match(result.answer,/virtual university support assistant/);
+    assert.equal(result.intentScore,null);
+  });
+}
+for(const prompt of ["What's the weather?",'asdfghjkl','Who won the cricket results?','Write me a poem','2+2 equals what']) {
+  test('safe fallback: '+prompt,async()=>{
+    const result=await respond(prompt,never);
+    assert.equal(result.intent,'unrelated or other question');
+    assert.equal(result.intentScore,null);
+  });
+}
+for(const [prompt,topic] of [['thanks','greetings and thanks'],['goodbye','farewell'],['help please','help request']]) {
+  test('social routing: '+prompt,async()=>assert.equal((await respond(prompt,never)).intent,topic));
+}
+test('wrong model topic does not override explicit fee wording',async()=>{
+  const result=await respond('How do I pay tuition fees?',fake('examinations and results'));
+  assert.equal(result.intent,'tuition fees and payments');
+  assert.equal(result.intentScore,null);
+});
+test('single supported topic can be used safely after low confidence',async()=>{
+  const result=await respond('Admissions?',fake(undefined,'neutral',.1));
+  assert.equal(result.intent,'admissions and applications');
+  assert.equal(result.intentScore,null);
+});
+test('conflicting multi-topic query asks for clarification',async()=>{
+  const result=await respond('Admissions and tuition fees?',fake('examinations and results'));
+  assert.equal(result.intent,'uncertain');
+  assert.equal(result.intentScore,null);
 });
