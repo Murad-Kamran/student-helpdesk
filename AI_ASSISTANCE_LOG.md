@@ -18,3 +18,7 @@ Date: 27 December 2026
 - Check input limits, unsupported language, sentiment and classification with real messages.
 - Verify the GitHub Actions results, capture actual screenshots, and update this log with the student's own verification and any changes.
 - Do not claim live inference, deployment, or student review until actually performed.
+
+## Refactoring update
+
+The AI assistant extracted a validation module and helper methods, removed duplicate UI formatting, introduced named constants and type hints, and improved defensive checks. The before-and-after record is in REFACTORING.md. All 27 updated offline unit tests passed with unittest; syntax compilation and whitespace checks passed. Live testing and CI remain pending.
