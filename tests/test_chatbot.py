@@ -24,6 +24,16 @@ def fail(*args):
 
 
 class ChatbotTests(unittest.TestCase):
+    def test_casual_greeting_bypasses_models(self):
+        result = StudentChatbot(fail, fail, lambda _: "en").respond("Hello what are u doing")
+        self.assertEqual(result.intent, "greetings and thanks")
+        self.assertIsNone(result.intent_score)
+        self.assertEqual(result.answer, FAQ[result.intent])
+
+    def test_greeting_with_substantive_question(self):
+        result = bot_for(intent="tuition fees and payments").respond("Hi, how do I pay fees?")
+        self.assertEqual(result.intent, "tuition fees and payments")
+
     def test_empty(self):
         self.assertEqual(bot_for().respond("").intent, "invalid input")
 

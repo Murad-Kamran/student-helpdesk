@@ -23,3 +23,14 @@ test('positive tone',async()=>assert.match((await respond('Fees?',fake('tuition 
 test('low confidence fallback',async()=>assert.equal((await respond('Help',fake(undefined,'neutral',.1))).intent,'uncertain'));
 test('safe adapter error',async()=>assert.equal((await respond('Help',{classify:async()=>{throw Error('internal');}})).intent,UNAVAILABLE));
 test('invalid input skips model',async()=>assert.equal((await respond('',{classify:()=>assert.fail('called')})).intent,INVALID_INPUT));
+
+test('casual greeting bypasses classifier',async()=>{
+  const result=await respond('Hello what are u doing',{classify:()=>assert.fail('classified greeting')});
+  assert.equal(result.intent,'greetings and thanks');
+  assert.equal(result.intentScore,null);
+  assert.equal(result.answer,FAQ['greetings and thanks']);
+});
+test('greeting plus substantive question uses models',async()=>{
+  const result=await respond('Hi, how do I pay fees?',fake('tuition fees and payments'));
+  assert.equal(result.intent,'tuition fees and payments');
+});

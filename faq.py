@@ -1,5 +1,7 @@
 """Reviewed, general-purpose guidance; no invented university-specific rules."""
 
+import re
+
 FAQ = {
     "admissions and applications": "Check your university's official admissions portal for eligibility, deadlines and application instructions. Prepare your academic records and required identification before applying.",
     "tuition fees and payments": "Check the student portal or accounts office for your current fee voucher, payment deadline and approved payment methods. Keep your payment receipt.",
@@ -15,6 +17,16 @@ FALLBACK = "I am not sure which university service you need. Could you clarify w
 MIN_CONFIDENCE = 0.35
 GREETING = "greetings and thanks"
 UNCERTAIN = "uncertain"
+
+
+def is_casual_greeting(text: str) -> bool:
+    """Recognize complete social messages without swallowing substantive questions."""
+    normalized = re.sub(r"[^a-z0-9 ]", " ", text.lower())
+    normalized = " ".join(normalized.split())
+    greeting = r"(?:hi|hello|hey|good morning|good afternoon|good evening)"
+    small_talk = r"(?:how are (?:you|u)|what are (?:you|u) doing|what do (?:you|u) do|what can (?:you|u) do|how is it going)"
+    thanks = r"(?:thanks|thank you|thank u)"
+    return bool(re.fullmatch(rf"(?:{greeting}(?: {small_talk})?|{small_talk}|{thanks})", normalized))
 
 
 def compose_answer(intent: str, confidence: float, tone: str) -> tuple[str, str]:

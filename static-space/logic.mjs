@@ -14,6 +14,7 @@ export const FAQ = Object.freeze({
   'greetings and thanks': "Hello! I can help with admissions, fees, exams, scholarships, courses and campus services. What would you like to know?",
   'unrelated or other question': "I specialize in university student services. Please ask about admissions, fees, exams, scholarships, courses or campus services."
 });
+const GREETING = 'greetings and thanks';
 export const TOPICS = Object.freeze(Object.keys(FAQ));
 const SENTIMENTS = ['positive','neutral','negative'];
 const FALLBACK = 'I am not sure which university service you need. Could you clarify whether your question is about admissions, fees, exams, scholarships, courses or campus services?';
@@ -47,7 +48,7 @@ export function validatePrediction(prediction, labels) {
   return prediction;
 }
 
-function errorReply(answer, intent) {
+function unscoredReply(answer, intent) {
   return { answer, intent, sentiment: NOT_ANALYZED, intentScore: null, sentimentScore: null };
 }
 
@@ -59,17 +60,27 @@ export function composeAnswer(intent, confidence, tone) {
   return { answer, topic };
 }
 
+/** Recognize complete social messages, without swallowing substantive questions. */
+export function isCasualGreeting(text) {
+  const normalized = text.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim().replace(/\s+/g, ' ');
+  const greeting = '(?:hi|hello|hey|good morning|good afternoon|good evening)';
+  const smallTalk = '(?:how are (?:you|u)|what are (?:you|u) doing|what do (?:you|u) do|what can (?:you|u) do|how is it going)';
+  const thanks = '(?:thanks|thank you|thank u)';
+  return new RegExp(`^(?:${greeting}(?: ${smallTalk})?|${smallTalk}|${thanks})$`).test(normalized);
+}
+
 /** Pre: untrusted text and callable adapter. Post: structured answer or safe error. */
 export async function respond(text, adapter, onProgress = () => {}) {
   try {
     const clean = validateInput(text);
+    if (isCasualGreeting(clean)) return unscoredReply(FAQ[GREETING], GREETING);
     const intent = validatePrediction(await adapter.classify(clean, TOPICS, onProgress), TOPICS);
     const sentiment = validatePrediction(await adapter.sentiment(clean, onProgress), SENTIMENTS);
     const { answer, topic } = composeAnswer(intent.label, intent.score, sentiment.label);
     return { answer, intent: topic, sentiment: sentiment.label,
       intentScore: intent.score, sentimentScore: sentiment.score };
   } catch (error) {
-    if (error instanceof InputError) return errorReply(error.message, INVALID_INPUT);
-    return errorReply('The AI models could not complete the request. Check your connection and try again.', UNAVAILABLE);
+    if (error instanceof InputError) return unscoredReply(error.message, INVALID_INPUT);
+    return unscoredReply('The AI models could not complete the request. Check your connection and try again.', UNAVAILABLE);
   }
 }

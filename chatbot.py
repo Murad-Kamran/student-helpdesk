@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 
-from faq import FAQ, compose_answer
+from faq import FAQ, GREETING, compose_answer, is_casual_greeting
 from models import classify_intent, analyze_sentiment, detect_language
 from validation import InputError, LanguageDetector, Prediction, validate_input, validate_prediction
 
@@ -55,6 +55,8 @@ class StudentChatbot:
         """Pre: untrusted message. Post: structured response or safe error."""
         try:
             clean = validate_input(text, self.language_detector)
+            if is_casual_greeting(clean):
+                return Reply(FAQ[GREETING], GREETING, NOT_ANALYZED)
             (intent, intent_score), (tone, tone_score) = self._predict(clean)
         except InputError as error:
             return Reply.error(str(error), INVALID_INPUT)

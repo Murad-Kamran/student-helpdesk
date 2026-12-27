@@ -26,3 +26,7 @@ The AI assistant extracted a validation module and helper methods, removed dupli
 ## Deployment adaptation and live verification
 
 GitHub upload was performed by the student. GitHub Actions run #1 succeeded (27 PyTest tests passed). After verifying the account's paid-only Gradio restriction, the student approved a free static adaptation. The AI assistant created the browser variant, separated UI, validation/logic and model adapters, ran 18 deterministic Node tests, and deployed it to the student's Hugging Face Space. The live app was tested on example questions and empty input. An initial embedded model-loading attempt failed, then direct and embedded tests succeeded. A statement about scholarship opportunities was classified as greeting; an explicit financial-aid question produced the correct category. Scores are model estimates, not measured accuracy. No claim is made that the deployed browser version runs Python or that the Python model inference was tested live.
+
+## Greeting regression fix
+
+The student reported that "Hello what are u doing" incorrectly returned examinations guidance. The assistant added an exact-match social-message rule before model inference in both implementations. It deliberately leaves mixed greetings with substantive questions to the classifiers and returns no fabricated confidence scores. Two new regression tests per implementation passed: 29 Python tests and 20 browser logic tests.
