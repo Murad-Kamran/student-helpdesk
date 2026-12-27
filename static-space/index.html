@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Student Helpdesk AI</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main class="shell">
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true">🎓</span><div><h1>Student Helpdesk AI</h1><p>University services, one question at a time.</p></div></div>
+    <span class="online"><span></span> Browser-based AI</span>
+  </header>
+  <div class="layout">
+    <section class="panel chat-panel" aria-label="Chat">
+      <div class="panel-heading"><h2>Conversation</h2><button id="clear" class="quiet" type="button">Clear chat</button></div>
+      <div class="messages" id="messages" role="log" aria-live="polite">
+        <div class="message bot"><span class="who">Helpdesk</span><p>Hi! I'm your student helpdesk assistant. Ask me about admissions, fees, exams, scholarships, course registration or campus services.</p></div>
+      </div>
+      <div class="suggestions" aria-label="Example questions">
+        <button type="button" data-prompt="How do I apply for admission?">Admissions</button>
+        <button type="button" data-prompt="I am upset about my tuition fees.">Fees</button>
+        <button type="button" data-prompt="Where can I check my exam results?">Exam results</button>
+        <button type="button" data-prompt="I am excited to apply for a scholarship. How do I apply for financial aid?">Scholarships</button>
+      </div>
+      <form id="form">
+        <label for="question">Your question</label>
+        <div class="input-row"><textarea id="question" rows="2" placeholder="Ask about university services…" maxlength="501"></textarea><button id="send" type="submit">Send <span aria-hidden="true">↗</span></button></div>
+        <div class="input-meta"><span id="status" role="status">First question may take a few minutes to load AI models.</span><span id="count">0 / 500</span></div>
+      </form>
+    </section>
+    <aside class="sidebar">
+      <section class="panel analysis"><h2>AI analysis</h2>
+        <div class="metric"><span>Detected topic</span><strong id="topic">Not analyzed</strong><div class="meter"><div id="intent-bar"></div></div><small id="intent-score">—</small></div>
+        <div class="metric"><span>Student sentiment</span><strong id="sentiment">Not analyzed</strong><div class="meter"><div id="sentiment-bar"></div></div><small id="sentiment-score">—</small></div>
+      </section>
+      <section class="panel details"><h2>How it works</h2><div><b>01</b><p><strong>Intent classification</strong><br>MobileBERT identifies the topic.</p></div><div><b>02</b><p><strong>Sentiment analysis</strong><br>RoBERTa estimates the student's tone.</p></div><p class="note">Models run on your device. Confidence scores are estimates, not verified accuracy. Use English only; do not share passwords or private records. Guidance is general, not official university policy.</p></section>
+    </aside>
+  </div>
+  <footer>Software Construction and Development · Open-Ended Lab <a href="https://github.com/Murad-Kamran/student-helpdesk">Source code ↗</a></footer>
+</main>
+<script type="module" src="./ui.mjs"></script>
+</body>
+</html>

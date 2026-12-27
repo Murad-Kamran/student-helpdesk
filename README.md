@@ -52,7 +52,13 @@ python -m pytest -q
 
 Tests substitute AI model outputs to test the business logic deterministically without downloading model weights. A separate manual end-to-end check on the deployed app remains necessary.
 
-## Deployment
+## Online demo (free Static Space)
+
+[Open the deployed chatbot](https://huggingface.co/spaces/Murad-Kamran/student-helpdesk) or [direct app](https://murad-kamran-student-helpdesk.static.hf.space/index.html).
+
+Standard Gradio Spaces required a paid plan for this account. The free deployed variant is in `static-space/`, using browser-side Transformers.js and MobileBERT plus RoBERTa ONNX models. The original Python/Gradio implementation and its 27 PyTest tests remain intact. The browser variant has 18 separate Node tests. Models download on first inference; predictions can be incorrect.
+
+## Deployment of original Python prototype
 
 Create an empty GitHub repository and an empty Gradio Space in your own accounts. Add their Git URLs as remotes and push the commits. Do not put any tokens in source code.
 
