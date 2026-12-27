@@ -11,3 +11,21 @@ FAQ = {
     "unrelated or other question": "I specialize in university student services. Please ask about admissions, fees, exams, scholarships, courses or campus services.",
 }
 FALLBACK = "I am not sure which university service you need. Could you clarify whether your question is about admissions, fees, exams, scholarships, courses or campus services?"
+
+MIN_CONFIDENCE = 0.35
+GREETING = "greetings and thanks"
+UNCERTAIN = "uncertain"
+
+
+def compose_answer(intent: str, confidence: float, tone: str) -> tuple[str, str]:
+    """Pre: validated intent, sentiment and confidence. Post: guidance and topic."""
+    if confidence < MIN_CONFIDENCE:
+        answer, topic = FALLBACK, UNCERTAIN
+    else:
+        answer, topic = FAQ[intent], intent
+
+    if tone == "negative":
+        answer = "I'm sorry this has been frustrating. " + answer
+    elif tone == "positive" and topic != GREETING:
+        answer = "Glad to help! " + answer
+    return answer, topic

@@ -1,24 +1,27 @@
 """Gradio user interface for the student helpdesk."""
 
 import gradio as gr
-from chatbot import StudentChatbot, MAX_LENGTH
+from chatbot import INVALID_INPUT, StudentChatbot
+from validation import MAX_LENGTH
 
 bot = StudentChatbot()
+MAX_HISTORY_MESSAGES = 18
+
+
+def format_prediction(label: str, score: float | None) -> str:
+    """Format AI results consistently for both analysis fields."""
+    return label.title() if score is None else f"{label.title()} ({score:.0%})"
 
 
 def send(message, history):
     result = bot.respond(message)
     # Bound the conversation display; do not echo oversized or invalid input.
-    history = list(history or [])[-18:]
-    if result.intent != "invalid input":
+    history = list(history or [])[-MAX_HISTORY_MESSAGES:]
+    if result.intent != INVALID_INPUT:
         history.append({"role": "user", "content": message.strip()})
     history.append({"role": "assistant", "content": result.answer})
-    intent = result.intent.title()
-    sentiment = result.sentiment.title()
-    if result.intent_score is not None:
-        intent += f" ({result.intent_score:.0%})"
-    if result.sentiment_score is not None:
-        sentiment += f" ({result.sentiment_score:.0%})"
+    intent = format_prediction(result.intent, result.intent_score)
+    sentiment = format_prediction(result.sentiment, result.sentiment_score)
     return "", history, intent, sentiment
 
 

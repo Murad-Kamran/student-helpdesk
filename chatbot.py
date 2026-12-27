@@ -1,21 +1,20 @@
 """Business logic independent of the web interface."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import logging
-import math
-import unicodedata
 
-from faq import FAQ, FALLBACK
+from faq import FAQ, compose_answer
 from models import classify_intent, analyze_sentiment, detect_language
+from validation import InputError, LanguageDetector, Prediction, validate_input, validate_prediction
 
-MAX_LENGTH = 500
-MIN_CONFIDENCE = 0.35
-SENTIMENTS = {"positive", "neutral", "negative"}
+INVALID_INPUT = "invalid input"
+UNAVAILABLE = "unavailable"
+NOT_ANALYZED = "not analyzed"
+SENTIMENTS = frozenset({"positive", "neutral", "negative"})
+Classifier = Callable[[str, tuple[str, ...]], Prediction]
+SentimentAnalyzer = Callable[[str], Prediction]
 logger = logging.getLogger(__name__)
-
-
-class InputError(ValueError):
-    """User-facing validation error."""
 
 
 @dataclass(frozen=True)
@@ -26,77 +25,44 @@ class Reply:
     intent_score: float | None = None
     sentiment_score: float | None = None
 
-
-def validate_input(text, language_detector=detect_language):
-    """Pre: untrusted input. Post: trimmed English text, 1–500 characters.
-    Raises InputError for invalid input; English detection is best effort.
-    """
-    if not isinstance(text, str):
-        raise InputError("Please enter a text question.")
-    if len(text) > MAX_LENGTH:
-        raise InputError(f"Please use at most {MAX_LENGTH} characters.")
-    cleaned = text.strip()
-    if not cleaned:
-        raise InputError("Please enter a question.")
-    if not any(c.isalpha() for c in cleaned):
-        raise InputError("Please include words in your question.")
-    if any(c.isalpha() and "LATIN" not in unicodedata.name(c, "") for c in cleaned):
-        raise InputError("Please ask your question in English.")
-    if len(cleaned.split()) >= 5:
-        try:
-            language = language_detector(cleaned)
-        except Exception:
-            # Short or irregular text may not be identifiable; use script check.
-            language = None
-        if language and language != "en":
-            raise InputError("Please ask your question in English.")
-    return cleaned
-
-
-def validate_prediction(label, score, allowed_labels):
-    """Post: accepted label and finite score in the interval [0, 1]."""
-    if label not in allowed_labels or not isinstance(score, (int, float)):
-        raise ValueError("Unexpected model output")
-    if not math.isfinite(score) or not 0 <= score <= 1:
-        raise ValueError("Invalid confidence score")
-    return label, float(score)
+    @classmethod
+    def error(cls, answer: str, status: str) -> "Reply":
+        return cls(answer, status, NOT_ANALYZED)
 
 
 class StudentChatbot:
-    """Invariant: both model adapters are callable; FAQ labels remain fixed."""
+    """Invariant: both model adapters and the language detector are callable."""
 
-    def __init__(self, classifier=classify_intent, sentiment=analyze_sentiment,
-                 language_detector=detect_language):
-        if not all(callable(f) for f in (classifier, sentiment, language_detector)):
+    def __init__(
+        self,
+        classifier: Classifier = classify_intent,
+        sentiment: SentimentAnalyzer = analyze_sentiment,
+        language_detector: LanguageDetector = detect_language,
+    ) -> None:
+        if not all(callable(adapter) for adapter in (classifier, sentiment, language_detector)):
             raise TypeError("Model adapters must be callable")
         self.classifier = classifier
         self.sentiment = sentiment
         self.language_detector = language_detector
 
-    def respond(self, text):
-        """Pre: untrusted message. Post: structured response or safe error.
-        Model failures never disclose stack traces or internal details to users.
-        """
+    def _predict(self, text: str) -> tuple[Prediction, Prediction]:
+        """Pre: validated input. Post: valid intent and sentiment predictions."""
+        intent = validate_prediction(*self.classifier(text, tuple(FAQ)), FAQ)
+        sentiment = validate_prediction(*self.sentiment(text), SENTIMENTS)
+        return intent, sentiment
+
+    def respond(self, text: object) -> Reply:
+        """Pre: untrusted message. Post: structured response or safe error."""
         try:
             clean = validate_input(text, self.language_detector)
+            (intent, intent_score), (tone, tone_score) = self._predict(clean)
         except InputError as error:
-            return Reply(str(error), "invalid input", "not analyzed")
-        try:
-            intent, intent_score = validate_prediction(
-                *self.classifier(clean, tuple(FAQ)), FAQ
-            )
-            tone, tone_score = validate_prediction(*self.sentiment(clean), SENTIMENTS)
-        except Exception:
-            logger.warning("Chatbot inference failed", exc_info=False)
-            return Reply("The AI service is temporarily unavailable. Please try again.",
-                         "unavailable", "not analyzed")
+            return Reply.error(str(error), INVALID_INPUT)
+        except Exception as error:
+            # Deliberate external-service boundary. Log only error type, never user text.
+            logger.warning("Chatbot processing failed (%s)", type(error).__name__)
+            return Reply.error("The AI service is temporarily unavailable. Please try again.",
+                               UNAVAILABLE)
 
-        if intent_score < MIN_CONFIDENCE:
-            answer, intent = FALLBACK, "uncertain"
-        else:
-            answer = FAQ[intent]
-        if tone == "negative":
-            answer = "I'm sorry this has been frustrating. " + answer
-        elif tone == "positive" and intent != "greetings and thanks":
-            answer = "Glad to help! " + answer
-        return Reply(answer, intent, tone, intent_score, tone_score)
+        answer, topic = compose_answer(intent, intent_score, tone)
+        return Reply(answer, topic, tone, intent_score, tone_score)

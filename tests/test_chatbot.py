@@ -2,7 +2,8 @@
 
 import unittest
 
-from chatbot import StudentChatbot, InputError, MAX_LENGTH, validate_input
+from chatbot import StudentChatbot
+from validation import InputError, PredictionError, MAX_LENGTH, validate_input, validate_prediction
 from faq import FAQ, FALLBACK
 
 
@@ -103,6 +104,25 @@ class ChatbotTests(unittest.TestCase):
             self.fail("Model called for empty input")
         bot = StudentChatbot(unexpected, unexpected)
         self.assertEqual(bot.respond("").intent, "invalid input")
+
+    def test_control_character(self):
+        self.assertEqual(bot_for().respond("Fees\x00 please").intent, "invalid input")
+
+    def test_boolean_confidence_rejected(self):
+        with self.assertRaises(PredictionError):
+            validate_prediction("neutral", True, {"neutral"})
+
+    def test_confidence_out_of_range(self):
+        with self.assertRaises(PredictionError):
+            validate_prediction("neutral", 1.1, {"neutral"})
+
+    def test_unknown_language_can_continue(self):
+        self.assertEqual(validate_input("Can you help with fees", lambda _: None),
+                         "Can you help with fees")
+
+    def test_language_detector_failure_is_safe(self):
+        bot = StudentChatbot(model_for(), mood_for(), fail)
+        self.assertEqual(bot.respond("Can you help me please").intent, "unavailable")
 
     def test_invalid_adapter(self):
         with self.assertRaises(TypeError):

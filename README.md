@@ -27,7 +27,7 @@ Apply modular construction, defensive programming, unit testing, Git and CI to a
 
 ## Architecture
 
-`app.py` (Gradio UI) → `chatbot.py` (validation, AI orchestration, response generation) → `models.py` (model adapters) and `faq.py` (knowledge base).
+`app.py` (Gradio UI) → `chatbot.py` (AI orchestration) → `validation.py` (input and prediction checks), `models.py` (model adapters), and `faq.py` (knowledge base and response construction).
 
 ## Run locally
 
