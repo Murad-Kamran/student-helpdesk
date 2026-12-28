@@ -58,6 +58,10 @@ Tests substitute AI model outputs to test the business logic deterministically w
 
 Standard Gradio Spaces required a paid plan for this account. The free deployed variant is in `static-space/`, using browser-side Transformers.js and MobileBERT plus RoBERTa ONNX models. The original Python/Gradio implementation and its 44 PyTest-compatible tests remain intact. The browser variant has 45 separate Node tests. Models download on first inference; predictions can be incorrect.
 
+## Python browser app
+
+[Python Space](https://huggingface.co/spaces/Murad-Kamran/student-helpdesk-python) contains the Python/Pyodide browser implementation. See [lite-space](lite-space/README.md) for the Python adapters, 12 additional unit tests, and the Gradio-Lite dependency limitation. The original Python backend and prior JavaScript Space remain available.
+
 ## Deployment of original Python prototype
 
 Create an empty GitHub repository and an empty Gradio Space in your own accounts. Add their Git URLs as remotes and push the commits. Do not put any tokens in source code.
@@ -77,7 +81,7 @@ If the Space already has a starter commit, reconcile its history before pushing;
 - Classifier and sentiment scores are estimates, not guarantees.
 - No private student data or exact institutional policy is stored.
 - Models can take time to load on CPU. The app returns a retry message on failure.
-- The chatbot processes each message independently; it does not infer context from earlier turns.
+- Per-session context supports limited follow-ups; this is not an unrestricted generative chatbot.
 
 ## References
 

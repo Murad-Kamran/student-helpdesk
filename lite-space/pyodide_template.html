@@ -1,0 +1,65 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student Helpdesk AI | Python</title>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.3/full/pyodide.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f9;color:#172033;font-family:system-ui,sans-serif} main{max-width:1060px;margin:28px auto;padding:20px} h1{font-size:30px;margin:0 0 8px}p{line-height:1.5}.layout{display:grid;grid-template-columns:2fr 1fr;gap:18px}.panel{background:#fff;border:1px solid #d6deea;border-radius:14px;padding:18px}.chat{height:370px;overflow:auto;display:flex;flex-direction:column;gap:12px}.bubble{background:#f0f4fa;border-radius:12px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:95%}.user{background:#dbe8ff;align-self:flex-end}.assistant{align-self:flex-start}.bubble strong{display:block;font-size:12px;margin-bottom:4px} textarea{width:100%;font:inherit;border:1px solid #b9c5d4;border-radius:8px;padding:12px;resize:vertical}button{font:inherit;border:0;border-radius:7px;padding:10px 20px;cursor:pointer;background:#244fbd;color:white}button:disabled{opacity:.5;cursor:not-allowed}#clear{background:#e5ebf5;color:#203353}.actions{display:flex;gap:10px;margin-top:8px}.status{font-size:14px;color:#455979;min-height:22px}.metric{background:#f1f5fb;padding:12px;border-radius:8px;margin:12px 0}.metric b{display:block;font-size:13px;color:#506080}.metric span{display:block;margin-top:6px}.note{font-size:13px;color:#506080} @media(max-width:700px){.layout{grid-template-columns:1fr}main{margin:0;padding:15px}.chat{height:320px}}
+</style>
+</head><body><main>
+<h1>Student Helpdesk AI</h1><p>Ask about university services. The chatbot logic runs in Python in your browser.</p>
+<div class="layout"><section class="panel"><div id="chat" class="chat" aria-live="polite"></div>
+<form id="form"><label for="question">Your question</label><textarea id="question" rows="2" placeholder="How do I apply for admission?"></textarea><div class="actions"><button id="send" disabled>Send</button><button id="clear" type="button" disabled>Clear</button></div></form>
+<p id="status" class="status" role="status">Loading Python runtime…</p></section>
+<aside class="panel"><h2>AI analysis</h2><div class="metric"><b>Detected topic</b><span id="topic">—</span></div><div class="metric"><b>Detected sentiment</b><span id="sentiment">—</span></div><p class="note">Two pretrained Hugging Face models: MobileBERT topic classification and RoBERTa sentiment analysis. The first model request may take time to download.</p><p class="note">General guidance only; confidence scores are estimates. Do not enter private information.</p><p class="note">Python runs via Pyodide; the model adapter uses browser-compatible Transformers.js. This fallback does not depend on Gradio-Lite.</p></aside></div></main>
+<script>
+const sources = /* PYTHON_MODULES */;
+const byId = id => document.getElementById(id);
+const chat = byId('chat'), question = byId('question'), send = byId('send'), clear = byId('clear'), status = byId('status');
+let python;
+function append(role, text) {
+  const bubble=document.createElement('div');bubble.className='bubble '+role;
+  const label=document.createElement('strong'); label.textContent=role==='user'?'You':'Helpdesk';
+  bubble.append(label,document.createTextNode(text));chat.append(bubble);chat.scrollTop=chat.scrollHeight;
+}
+function resetUI() {chat.replaceChildren(); append('assistant',"Hi! I'm your student helpdesk assistant. Ask me about admissions, fees, exams, scholarships, course registration or campus services.");byId('topic').textContent='—';byId('sentiment').textContent='—';}
+resetUI();
+async function init(){
+ try {
+   python=await loadPyodide({indexURL:'https://cdn.jsdelivr.net/pyodide/v0.27.3/full/'});
+   for (const [filename,source] of Object.entries(sources)) python.FS.writeFile(filename,source);
+   await python.runPythonAsync(`
+from lite_logic import LiteChatbot
+from lite_models import BrowserModels
+from conversation import ConversationContext
+import json
+import importlib.util
+from models import detect_language
+# Script validation is always available; Latin-language detection is optional.
+language = detect_language if importlib.util.find_spec("langdetect") else lambda text: None
+bot = LiteChatbot(BrowserModels(), language)
+context = ConversationContext()
+def display(label, score):
+    return label.title() if score is None else f"{label.title()} ({score:.0%})"
+async def answer(message):
+    global context
+    result = await bot.respond(message, context)
+    context = result.context
+    return json.dumps({"answer":result.answer,"intent":display(result.intent,result.intent_score),"sentiment":display(result.sentiment,result.sentiment_score)})
+`);
+   status.textContent='Python is ready. Ask a question.'; send.disabled=false;clear.disabled=false;
+ }catch(error){console.error('Python startup failed',error);status.textContent='Python could not initialize. Reload to retry.';}
+}
+byId('form').addEventListener('submit', async event=>{
+ event.preventDefault(); if(!python||send.disabled)return;
+ const message=question.value; if(message.trim()&&message.length<=500)append('user',message.trim()); question.value='';
+ send.disabled=true; clear.disabled=true; status.textContent='Python is processing your question… first inference may download the models.';
+ try{
+   python.globals.set('user_message',message);
+   const result=JSON.parse(await python.runPythonAsync('await answer(user_message)'));
+   append('assistant',result.answer);byId('topic').textContent=result.intent;byId('sentiment').textContent=result.sentiment;status.textContent='Ready';
+ }catch(error){console.error('Python response failed',error); append('assistant','The AI service is temporarily unavailable. Please try again.');status.textContent='Please retry.';}
+ finally{send.disabled=false;clear.disabled=false;question.focus();}
+});
+clear.addEventListener('click',()=>{if(!python)return;python.runPython('context = ConversationContext()');resetUI();question.value='';question.focus();});
+init();
+</script></body></html>
