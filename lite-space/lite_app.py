@@ -1,5 +1,6 @@
 """Gradio-Lite front end; all response construction is handled by Python."""
 import gradio as gr
+from inspect import signature
 from chatbot import INVALID_INPUT
 from conversation import ConversationContext
 from lite_logic import LiteChatbot
@@ -28,7 +29,10 @@ with gr.Blocks(title="Student Helpdesk AI | Python") as demo:
     gr.Markdown("# Student Helpdesk AI\nPython chatbot powered by Gradio-Lite. Ask about university services in English.")
     with gr.Row():
         with gr.Column(scale=3):
-            chat = gr.Chatbot(type="messages", height=410, label="Conversation", sanitize_html=True)
+            chat_options = {"height": 410, "label": "Conversation", "sanitize_html": True}
+            if "type" in signature(gr.Chatbot).parameters:
+                chat_options["type"] = "messages"
+            chat = gr.Chatbot(**chat_options)
             message = gr.Textbox(label=f"Your question (max {MAX_LENGTH} characters)",
                                  placeholder="How do I apply for admission?", lines=2)
             with gr.Row():

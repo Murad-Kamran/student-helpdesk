@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Student Helpdesk AI | Python</title>
-<script type="module" crossorigin src="https://cdn.jsdelivr.net/npm/@gradio/lite@5.45.0/dist/lite.js"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@gradio/lite@5.45.0/dist/lite.css">
+<script type="module" crossorigin src="https://cdn.jsdelivr.net/npm/@gradio/lite/dist/lite.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@gradio/lite/dist/lite.css">
 </head><body>
 <gradio-lite>
 <gradio-requirements>langdetect==1.0.9</gradio-requirements>
@@ -747,6 +747,7 @@ class LiteChatbot:
 <gradio-file name="app.py" entrypoint>
 """Gradio-Lite front end; all response construction is handled by Python."""
 import gradio as gr
+from inspect import signature
 from chatbot import INVALID_INPUT
 from conversation import ConversationContext
 from lite_logic import LiteChatbot
@@ -775,7 +776,10 @@ with gr.Blocks(title="Student Helpdesk AI | Python") as demo:
     gr.Markdown("# Student Helpdesk AI\nPython chatbot powered by Gradio-Lite. Ask about university services in English.")
     with gr.Row():
         with gr.Column(scale=3):
-            chat = gr.Chatbot(type="messages", height=410, label="Conversation", sanitize_html=True)
+            chat_options = {"height": 410, "label": "Conversation", "sanitize_html": True}
+            if "type" in signature(gr.Chatbot).parameters:
+                chat_options["type"] = "messages"
+            chat = gr.Chatbot(**chat_options)
             message = gr.Textbox(label=f"Your question (max {MAX_LENGTH} characters)",
                                  placeholder="How do I apply for admission?", lines=2)
             with gr.Row():

@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / "lite-space"
-VERSION = "5.45.0"
+VERSION = ""
 
 
 def file_tag(name, path, entrypoint=False):
@@ -20,8 +20,8 @@ def build():
     tags.append(file_tag("app.py", HERE / "lite_app.py", True))
     html = f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Student Helpdesk AI | Python</title>
-<script type="module" crossorigin src="https://cdn.jsdelivr.net/npm/@gradio/lite@{VERSION}/dist/lite.js"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@gradio/lite@{VERSION}/dist/lite.css">
+<script type="module" crossorigin src="https://cdn.jsdelivr.net/npm/@gradio/lite{VERSION}/dist/lite.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@gradio/lite{VERSION}/dist/lite.css">
 </head><body>
 <gradio-lite>
 <gradio-requirements>langdetect==1.0.9</gradio-requirements>
