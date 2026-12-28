@@ -6,7 +6,10 @@ import re
 
 from faq import normalize_message
 
-KNOWLEDGE = json.loads((Path(__file__).parent / "static-space" / "knowledge.json").read_text(encoding="utf-8"))
+KNOWLEDGE_PATH = Path(__file__).parent / "static-space" / "knowledge.json"
+if not KNOWLEDGE_PATH.is_file():
+    KNOWLEDGE_PATH = Path(__file__).parent / "knowledge.json"
+KNOWLEDGE = json.loads(KNOWLEDGE_PATH.read_text(encoding="utf-8"))
 FOLLOW_UP = re.compile(r"^(?:what (?:do )?you mean|what does (?:that|it) mean|what do you mean by that|explain(?: it| that| more)?|clarify|tell me more|i (?:do not|dont) understand|why|how|when|how much|what documents|what about (?:it|that|this)|and (?:when|how|why)|which (?:one|documents|semester)|then what|what next)(?: please)?$")
 COMPLAINT = re.compile(r"\b(?:can not answer|cannot answer|cant answer|not answering|did not answer|didnt answer|not helpful|useless|wrong answer|you are wrong|you do not understand|you dont understand|what you do|what do you do)\b")
 COMPLAINT_SIGNAL = re.compile(r"\b(?:can not|cannot|cant|not|wrong|useless|didnt|dont)\b")

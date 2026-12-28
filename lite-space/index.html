@@ -1,0 +1,799 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Student Helpdesk AI | Python</title>
+<script type="module" crossorigin src="https://cdn.jsdelivr.net/npm/@gradio/lite@5.45.0/dist/lite.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@gradio/lite@5.45.0/dist/lite.css">
+</head><body>
+<gradio-lite>
+<gradio-requirements>langdetect==1.0.9</gradio-requirements>
+<gradio-file name="chatbot.py">
+"""Business logic independent of the web interface."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+import logging
+
+from faq import FAQ, GREETING, OTHER, HELP, UNCERTAIN, choose_topic, compose_answer, route_message, normalize_message
+from conversation import (ConversationContext, KNOWLEDGE, SEMANTIC_LABELS, contextual_reply,
+                          domain_answer, fallback_response, follow_up_context)
+from models import classify_intent, analyze_sentiment, detect_language
+from validation import InputError, LanguageDetector, Prediction, validate_input, validate_prediction
+
+INVALID_INPUT = "invalid input"
+UNAVAILABLE = "unavailable"
+NOT_ANALYZED = "not analyzed"
+SENTIMENTS = frozenset({"positive", "neutral", "negative"})
+Classifier = Callable[[str, tuple[str, ...]], Prediction]
+SentimentAnalyzer = Callable[[str], Prediction]
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Reply:
+    answer: str
+    intent: str
+    sentiment: str
+    intent_score: float | None = None
+    sentiment_score: float | None = None
+    context: ConversationContext = ConversationContext()
+
+    @classmethod
+    def error(cls, answer: str, status: str) -&gt; "Reply":
+        return cls(answer, status, NOT_ANALYZED)
+
+
+class StudentChatbot:
+    """Invariant: both model adapters and the language detector are callable."""
+
+    def __init__(
+        self,
+        classifier: Classifier = classify_intent,
+        sentiment: SentimentAnalyzer = analyze_sentiment,
+        language_detector: LanguageDetector = detect_language,
+    ) -&gt; None:
+        if not all(callable(adapter) for adapter in (classifier, sentiment, language_detector)):
+            raise TypeError("Model adapters must be callable")
+        self.classifier = classifier
+        self.sentiment = sentiment
+        self.language_detector = language_detector
+
+    def _predict(self, text: str) -&gt; tuple[Prediction, Prediction]:
+        """Pre: validated input. Post: valid intent and sentiment predictions."""
+        intent = validate_prediction(*self.classifier(text, tuple(FAQ)), FAQ)
+        sentiment = validate_prediction(*self.sentiment(text), SENTIMENTS)
+        return intent, sentiment
+
+    def _conversation_reply(self, clean: str, context: ConversationContext) -&gt; Reply:
+        """Pre: validated unsupported/ambiguous text. Post: bounded conversational response."""
+        normalized = normalize_message(clean)
+        if follow_up_context(clean, context) and normalized in {"when", "how much", "what documents", "which documents", "and when", "how", "and how"}:
+            answer, detail = domain_answer(context.topic, clean, context.detail)
+            return Reply(answer, context.topic, NOT_ANALYZED, context=ConversationContext(context.topic, detail, "domain"))
+        direct = contextual_reply(clean, context)
+        if direct is None and len(normalized.split()) &gt;= 3:
+            try:
+                label, score = validate_prediction(*self.classifier(clean, SEMANTIC_LABELS), SEMANTIC_LABELS)
+                if score &gt;= 0.65:
+                    direct = contextual_reply(clean, context, label)
+            except Exception:
+                # The conversational fallback remains usable if optional semantic routing fails.
+                pass
+        answer, topic = direct or (fallback_response(context), OTHER)
+        kind = "domain" if topic in KNOWLEDGE else "outside"
+        return Reply(answer, topic, NOT_ANALYZED, context=ConversationContext(context.topic, context.detail, kind))
+
+    def respond(self, text: object, context: ConversationContext | None = None) -&gt; Reply:
+        """Pre: untrusted message and per-session context. Post: response and updated context."""
+        context = context or ConversationContext()
+        try:
+            clean = validate_input(text, self.language_detector)
+            direct, candidates = route_message(clean)
+            if direct is not None:
+                answer, topic = direct
+                if topic in {OTHER, HELP}:
+                    contextual = self._conversation_reply(clean, context)
+                    if topic == OTHER or contextual.intent != OTHER:
+                        return contextual
+                return Reply(answer, topic, NOT_ANALYZED, context=ConversationContext(context.topic, context.detail, "social"))
+            (intent, intent_score), (tone, tone_score) = self._predict(clean)
+        except InputError as error:
+            return Reply(str(error), INVALID_INPUT, NOT_ANALYZED, context=context)
+        except Exception as error:
+            # Deliberate external-service boundary. Log only error type, never user text.
+            logger.warning("Chatbot processing failed (%s)", type(error).__name__)
+            return Reply("The AI service is temporarily unavailable. Please try again.", UNAVAILABLE, NOT_ANALYZED, context=context)
+
+        topic, accepted_score = choose_topic(intent, intent_score, candidates)
+        if topic == UNCERTAIN:
+            return Reply(compose_answer(topic, tone), topic, tone, accepted_score, tone_score, context)
+        answer, detail = domain_answer(topic, clean)
+        answer = compose_answer(topic, tone, answer)
+        return Reply(answer, topic, tone, accepted_score, tone_score, ConversationContext(topic, detail, "domain"))
+
+</gradio-file>
+<gradio-file name="faq.py">
+"""Reviewed, general-purpose guidance; no invented university-specific rules."""
+
+import re
+
+FAQ = {
+    "admissions and applications": "Check your university's official admissions portal for eligibility, deadlines and application instructions. Prepare your academic records and required identification before applying.",
+    "tuition fees and payments": "Check the student portal or accounts office for your current fee voucher, payment deadline and approved payment methods. Keep your payment receipt.",
+    "examinations and results": "Check the examinations office or student portal for the latest timetable, result announcements and examination instructions. Contact the examinations office about discrepancies.",
+    "scholarships and financial aid": "Ask the financial aid office for available scholarships, eligibility criteria, application deadlines and the documents required.",
+    "courses and registration": "Review your program's study plan and consult your academic advisor for course registration, prerequisites and elective selection.",
+    "campus facilities and student services": "Contact student affairs for information about campus facilities, library access, transport, accommodation and other student services.",
+    "greetings and thanks": "Hello! I can help with admissions, fees, exams, scholarships, courses and campus services. What would you like to know?",
+    "unrelated or other question": "I specialize in university student services. Please ask about admissions, fees, exams, scholarships, courses or campus services.",
+}
+FALLBACK = "I am not sure which university service you need. Could you clarify whether your question is about admissions, fees, exams, scholarships, courses or campus services?"
+
+MIN_CONFIDENCE = 0.35
+GREETING = "greetings and thanks"
+UNCERTAIN = "uncertain"
+
+
+# Whole-message social rules never override a substantive university question.
+IDENTITY = "assistant information"
+HELP = "help request"
+FAREWELL = "farewell"
+OTHER = "unrelated or other question"
+IDENTITY_REPLY = "I'm Student Helpdesk AI, a virtual university support assistant. I can explain admissions, fees, exams, scholarships, course registration and campus services. I'm not a human or a general-purpose AI assistant."
+HELP_REPLY = "Of course! Tell me what you need help with: admission, fees, exams, scholarships, course registration or campus services."
+FAREWELL_REPLY = "Goodbye! Feel free to return whenever you need help with university services."
+OUT_OF_SCOPE_REPLY = "I can help with university services, but I may not understand unrelated or unclear messages. Try asking about admissions, tuition fees, exams, scholarships, course registration or campus facilities."
+TOPIC_HINTS = {
+    "admissions and applications": r"admissions?|university application|application form|applicants?|eligibility|entry test|entrance test|merit|enrol(?:l)?ment|enrol(?:l)?|join (?:the |this |your )?university",
+    "tuition fees and payments": r"fees?|tuition|voucher|student payments?|payment deadline|accounts office|fee challan|installments?|instalments?",
+    "examinations and results": r"exams?|examinations?|results?|grades?|marks?|timetable|transcript|gpa|cgpa|midterms?|final exams?|rechecking|resit",
+    "scholarships and financial aid": r"scholarships?|financial aid|financial assistance|bursar(?:y|ies)|fee waiver|grants?|funding",
+    "courses and registration": r"courses?|subjects?|registration|register|prerequisites?|electives?|study plan|credit hours?|semester|class schedule|add drop",
+    "campus facilities and student services": r"campus|library|libraries|hostels?|accommodation|student affairs|student services|transport|shuttle|cafeteria|student id|counsel(?:l)?ing",
+}
+SOCIAL_PATTERNS = (
+    (IDENTITY, "I was developed as a software construction lab project using pre-trained Hugging Face models and modular student-helpdesk logic.", r"who (?:made|created|built|developed) you"),
+    (IDENTITY, "I identify university topics with a pre-trained AI classifier, analyze sentiment, and use reviewed FAQ guidance to respond. I also recognize common greetings and reject unsupported questions.", r"how do you work|how were you made|how are you made"),
+    (IDENTITY, IDENTITY_REPLY, r"(?:what|who) (?:are|is) you|what is your (?:name|purpose|role)|what do you do|what can you (?:do|help(?: me)? with)|how (?:do you work|can you help(?: me)?)|are you (?:a (?:bot|robot|chatbot|human)|real|an ai|ai)|who (?:made|created|built|developed) you|tell me about yourself|introduce yourself|what are your capabilities"),
+    (GREETING, FAQ[GREETING], r"(?:hi|hello|hey|good morning|good afternoon|good evening|assalam o alaikum|salam)|how are you(?: doing)?|what are you doing|how is it going|what is up|nice to meet you"),
+    (GREETING, "You're welcome! Let me know if you have another university question.", r"(?:thanks|thank you|thanks a lot|thank you very much|thx|ty|much appreciated|ok|okay|alright|got it)"),
+    (FAREWELL, FAREWELL_REPLY, r"(?:bye|goodbye|see you|take care|good night|bye bye)"),
+    (HELP, HELP_REPLY, r"(?:help(?: me)?|can you help(?: me)?|i need help|help(?: me)? please|please help(?: me)?|i have a question|i am confused|i do not understand|i do not know|tell me more)"),
+)
+OFF_TOPIC_CONTEXT = r"\b(?:weather forecast|stock market|football results?|cricket results?|match results?|lottery results?|election results?|apply sunscreen|payment for groceries|movie reviews?|recipe for|solve (?:this |a )?(?:math|equation)|write (?:me )?(?:a )?(?:poem|joke|story))\b"
+SOCIAL_PREFIX = r"^(?:hi|hello|hey|good morning|good afternoon|good evening|salam) +"
+
+
+def normalize_message(text: str) -&gt; str:
+    """Normalize punctuation and common chat abbreviations for routing only."""
+    text = text.lower().replace("’", "'")
+    text = re.sub(r"\bwhat's\b", "what is", text)
+    text = re.sub(r"\bwho's\b", "who is", text)
+    text = re.sub(r"\bhow's\b", "how is", text)
+    text = re.sub(r"\bdon't\b", "do not", text)
+    text = re.sub(r"\bi'm\b", "i am", text)
+    text = " ".join(re.sub(r"[^a-z0-9 ]", " ", text).split())
+    abbreviations = {"u": "you", "r": "are", "ur": "your", "wht": "what", "whats": "what is", "plz": "please", "pls": "please"}
+    return " ".join(abbreviations.get(word, word) for word in text.split())
+
+
+def social_reply(normalized: str) -&gt; tuple[str, str] | None:
+    """Return a direct response to a complete social or assistant question."""
+    without_prefix = re.sub(SOCIAL_PREFIX, "", normalized)
+    for topic, answer, pattern in SOCIAL_PATTERNS:
+        if re.fullmatch(pattern, normalized) or re.fullmatch(pattern, without_prefix):
+            return answer, topic
+    return None
+
+
+def supported_topics(normalized: str) -&gt; tuple[str, ...]:
+    """Return only topics supported by explicit words or phrases in the request."""
+    return tuple(topic for topic, pattern in TOPIC_HINTS.items()
+                 if re.search(rf"\b(?:{pattern})\b", normalized))
+
+
+def route_message(text: str) -&gt; tuple[tuple[str, str] | None, tuple[str, ...]]:
+    """Recognize direct replies, reject unsupported text, or identify eligible topics."""
+    normalized = normalize_message(text)
+    direct = social_reply(normalized)
+    if direct is not None:
+        return direct, ()
+    if re.search(OFF_TOPIC_CONTEXT, normalized):
+        return (OUT_OF_SCOPE_REPLY, OTHER), ()
+    candidates = supported_topics(normalized)
+    if not candidates:
+        return (OUT_OF_SCOPE_REPLY, OTHER), ()
+    return None, candidates
+
+
+def choose_topic(intent: str, score: float, candidates: tuple[str, ...]) -&gt; tuple[str, float | None]:
+    """Accept a supported model prediction or use an unscored single-topic match."""
+    if intent in candidates and score &gt;= MIN_CONFIDENCE:
+        return intent, score
+    if len(candidates) == 1:
+        return candidates[0], None
+    return UNCERTAIN, None
+
+
+def compose_answer(topic: str, tone: str, guidance: str | None = None) -&gt; str:
+    """Pre: resolved topic and validated sentiment. Post: appropriate guidance."""
+    answer = FALLBACK if topic == UNCERTAIN else (guidance or FAQ[topic])
+
+    if tone == "negative":
+        answer = "I'm sorry this has been frustrating. " + answer
+    elif tone == "positive" and topic != GREETING:
+        answer = "Glad to help! " + answer
+    return answer
+
+</gradio-file>
+<gradio-file name="validation.py">
+"""Defensive input and model-output validation."""
+
+from collections.abc import Callable, Collection
+import math
+import unicodedata
+
+from models import detect_language
+
+MAX_LENGTH = 500
+MIN_LANGUAGE_WORDS = 5
+ENGLISH_ONLY = "Please ask your question in English."
+LanguageDetector = Callable[[str], str | None]
+Prediction = tuple[str, float]
+
+
+class InputError(ValueError):
+    """A safe, actionable input validation message."""
+
+
+class PredictionError(ValueError):
+    """The model did not return a valid prediction."""
+
+
+def _validate_language(text: str, detector: LanguageDetector) -&gt; None:
+    """Reject non-Latin scripts and confidently detected non-English input."""
+    if any(char.isalpha() and "LATIN" not in unicodedata.name(char, "")
+           for char in text):
+        raise InputError(ENGLISH_ONLY)
+    if len(text.split()) &gt;= MIN_LANGUAGE_WORDS:
+        language = detector(text)
+        if language is not None and language != "en":
+            raise InputError(ENGLISH_ONLY)
+
+
+def validate_input(
+    text: object, language_detector: LanguageDetector = detect_language,
+) -&gt; str:
+    """Pre: untrusted input. Post: trimmed text of 1–500 characters.
+    English detection is best effort; invalid input raises InputError.
+    """
+    if not isinstance(text, str):
+        raise InputError("Please enter a text question.")
+    if len(text) &gt; MAX_LENGTH:
+        raise InputError(f"Please use at most {MAX_LENGTH} characters.")
+
+    cleaned = text.strip()
+    if not cleaned:
+        raise InputError("Please enter a question.")
+    if not any(char.isalpha() for char in cleaned):
+        raise InputError("Please include words in your question.")
+    if any(unicodedata.category(char) == "Cc" and not char.isspace()
+           for char in cleaned):
+        raise InputError("Please remove unsupported control characters.")
+    _validate_language(cleaned, language_detector)
+    return cleaned
+
+
+def validate_prediction(
+    label: object, score: object, allowed_labels: Collection[str],
+) -&gt; Prediction:
+    """Post: valid label and finite numeric score between 0 and 1."""
+    if not isinstance(label, str) or label not in allowed_labels:
+        raise PredictionError("Unexpected model label")
+    if isinstance(score, bool) or not isinstance(score, (int, float)):
+        raise PredictionError("Unexpected confidence score")
+    if not math.isfinite(score) or not 0 &lt;= score &lt;= 1:
+        raise PredictionError("Confidence must be between 0 and 1")
+    return label, float(score)
+
+</gradio-file>
+<gradio-file name="models.py">
+"""Hugging Face inference adapters, initialized only when needed."""
+
+from functools import lru_cache
+
+INTENT_MODEL = "MoritzLaurer/deberta-v3-xsmall-zeroshot-v1.1-all-33"
+SENTIMENT_MODEL = "cardiffnlp/twitter-roberta-base-sentiment-latest"
+
+
+@lru_cache(maxsize=1)
+def intent_pipeline():
+    from transformers import pipeline
+
+    return pipeline("zero-shot-classification", model=INTENT_MODEL, device=-1, trust_remote_code=False)
+
+
+@lru_cache(maxsize=1)
+def sentiment_pipeline():
+    from transformers import pipeline
+
+    return pipeline("sentiment-analysis", model=SENTIMENT_MODEL, device=-1, trust_remote_code=False)
+
+
+def classify_intent(text: str, categories: tuple[str, ...]) -&gt; tuple[str, float]:
+    """Pre: validated input and nonempty labels. Post: predicted label and score."""
+    result = intent_pipeline()(text, candidate_labels=list(categories), multi_label=False)
+    return result["labels"][0], result["scores"][0]
+
+
+def analyze_sentiment(text: str) -&gt; tuple[str, float]:
+    """Pre: validated input. Post: sentiment label and score."""
+    result = sentiment_pipeline()(text, truncation=True)[0]
+    return result["label"].lower(), result["score"]
+
+
+def detect_language(text: str) -&gt; str | None:
+    """Best-effort language detector for longer input."""
+    from langdetect import DetectorFactory, detect
+    from langdetect.lang_detect_exception import LangDetectException
+
+    DetectorFactory.seed = 0
+    try:
+        return detect(text)
+    except LangDetectException:
+        return None
+
+</gradio-file>
+<gradio-file name="conversation.py">
+"""Per-session conversational context and grounded subtopic response selection."""
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import re
+
+from faq import normalize_message
+
+KNOWLEDGE_PATH = Path(__file__).parent / "static-space" / "knowledge.json"
+if not KNOWLEDGE_PATH.is_file():
+    KNOWLEDGE_PATH = Path(__file__).parent / "knowledge.json"
+KNOWLEDGE = json.loads(KNOWLEDGE_PATH.read_text(encoding="utf-8"))
+FOLLOW_UP = re.compile(r"^(?:what (?:do )?you mean|what does (?:that|it) mean|what do you mean by that|explain(?: it| that| more)?|clarify|tell me more|i (?:do not|dont) understand|why|how|when|how much|what documents|what about (?:it|that|this)|and (?:when|how|why)|which (?:one|documents|semester)|then what|what next)(?: please)?$")
+COMPLAINT = re.compile(r"\b(?:can not answer|cannot answer|cant answer|not answering|did not answer|didnt answer|not helpful|useless|wrong answer|you are wrong|you do not understand|you dont understand|what you do|what do you do)\b")
+COMPLAINT_SIGNAL = re.compile(r"\b(?:can not|cannot|cant|not|wrong|useless|didnt|dont)\b")
+SEMANTIC_LABELS = (
+    "asking for explanation of the previous response",
+    "asking about the assistant's abilities",
+    "complaining or expressing frustration with the assistant",
+    "asking about an unrelated subject",
+)
+SCOPE = "I can explain university processes and help you work out your next step. I cannot access private student records, live university dates or unrelated information."
+OFF_TOPIC = (
+    (r"\b(?:weather|temperature|forecast)\b", "I don't have live weather information."),
+    (r"\b(?:cricket|football|match|sports|world cup)\b", "I don't track live sports scores or match results."),
+    (r"\b(?:poem|joke|story|song)\b", "Creative writing is outside my student-helpdesk role."),
+    (r"\b(?:math|equation|calculate|programming|code|coding|python|c\+\+)\b", "I focus on university administration rather than solving subject homework."),
+    (r"\b(?:stock|crypto|bitcoin|investment)\b", "I don't provide market or investment advice."),
+)
+
+
+@dataclass(frozen=True)
+class ConversationContext:
+    """Only the most recent relevant topic and reply type, never a shared transcript."""
+    topic: str = ""
+    detail: str = ""
+    last_kind: str = ""
+
+
+def detail_for(topic: str, text: str, previous: str = "") -&gt; dict | None:
+    """Pre: a supported topic. Post: the best ordered matching reviewed answer."""
+    normalized = normalize_message(text)
+    records = KNOWLEDGE.get(topic, {}).get("details", [])
+    for record in records:
+        if re.search(rf"\b(?:{record['pattern']})\b", normalized):
+            return record
+    return next((r for r in records if r["id"] == previous), None)
+
+
+def domain_answer(topic: str, text: str, previous: str = "") -&gt; tuple[str, str]:
+    """Return specific grounded guidance and the detail identifier."""
+    detail = detail_for(topic, text, previous)
+    return (detail["answer"], detail["id"]) if detail else (KNOWLEDGE[topic]["default"], "")
+
+
+def follow_up_context(text: str, context: ConversationContext) -&gt; bool:
+    return bool(context.topic and context.last_kind == "domain" and FOLLOW_UP.fullmatch(normalize_message(text)))
+
+
+def contextual_reply(text: str, context: ConversationContext, semantic_label: str = "") -&gt; tuple[str, str] | None:
+    """Respond to conversational clarification, complaints and unsupported topics."""
+    normalized = normalize_message(text)
+    label = semantic_label
+    complaint = (COMPLAINT.search(normalized) and COMPLAINT_SIGNAL.search(normalized)) or label == SEMANTIC_LABELS[2]
+    if complaint:
+        previous = f" Were you asking about {context.topic}?" if context.topic else ""
+        return ("I'm sorry I wasn't helpful. I can guide you through student services, but I don't have access to official records or dates." + previous + " Tell me what information you need, and I'll try to be more specific.", "conversation support")
+    if label == SEMANTIC_LABELS[1] or re.fullmatch(r"what (?:do )?you do|what can you do|what are you able to do|what is your job", normalized):
+        return ("I help with university admissions, fees, exam results, scholarships, course registration and campus services. I can explain processes and ask follow-up questions, but I can't access private student data.", "assistant information")
+    if FOLLOW_UP.fullmatch(normalized) or label == SEMANTIC_LABELS[0]:
+        if context.last_kind == "domain" and context.topic in KNOWLEDGE:
+            d = detail_for(context.topic, "", context.detail)
+            return (d["explain"] if d else KNOWLEDGE[context.topic]["default"], context.topic)
+        return (SCOPE + " Which university service were you asking about?", "conversation support")
+    for pattern, message in OFF_TOPIC:
+        if re.search(pattern, normalized):
+            return (message + " I can still help with university-related questions." + (f" Would you like to return to {context.topic}?" if context.topic else ""), "unrelated or other question")
+    return None
+
+
+def fallback_response(context: ConversationContext) -&gt; str:
+    if context.topic:
+        return f"I didn't understand that message. Were you still asking about {context.topic}, or would you like help with a different university service?"
+    return "I couldn't identify a university question in that message. Could you rephrase it or tell me what you need help with: admissions, fees, exams, scholarships, courses, or campus services?"
+
+</gradio-file>
+<gradio-file name="knowledge.json">
+{
+  "admissions and applications": {
+    "default": "To apply, choose a program, confirm the eligibility criteria, complete its application form, upload or submit the required documents, and pay any applicable application fee. What program are you interested in?",
+    "details": [
+      {
+        "id": "documents",
+        "pattern": "documents?|papers?|certificates?|transcript|identification|cnic",
+        "answer": "Common application documents include academic transcripts or result cards, identification, recent photographs and any required test scores. The exact list varies by program. Which program are you applying for?",
+        "explain": "I mean prepare evidence of your previous education and identity first; the exact required documents depend on your chosen program."
+      },
+      {
+        "id": "deadline",
+        "pattern": "when|dates?|deadline|last date|open|close",
+        "answer": "Application dates vary by university, program and intake. I don't have a verified admission calendar. Which university, program and intake (spring or fall) do you mean?",
+        "explain": "I need the university and intake because each admission round can have different opening and closing dates."
+      },
+      {
+        "id": "eligibility",
+        "pattern": "eligib\\w*|merit|entry test|entrance test|requirements?|minimum marks|aggregate",
+        "answer": "Admission eligibility normally depends on your previous qualification, grades and any required entry test. Merit and minimum requirements vary by program. Which degree or program are you applying for?",
+        "explain": "Eligibility means the minimum qualifications needed to apply; merit determines selection among eligible applicants."
+      },
+      {
+        "id": "process",
+        "pattern": "apply|applying|application|admission process|how",
+        "answer": "First choose your program and check its eligibility. Next fill out the application, submit academic and identification documents, take any required test, and pay the application fee if required. Keep the confirmation number. Which program are you applying for?",
+        "explain": "The process is program selection, eligibility check, application form, supporting documents, and any required test or fee."
+      }
+    ]
+  },
+  "tuition fees and payments": {
+    "default": "I can guide you through your fee voucher, payment procedure, deadlines and installment options. Are you asking how to pay, how much is due, or how to resolve a fee problem?",
+    "details": [
+      {
+        "id": "installments",
+        "pattern": "installments?|instalments?|afford|financial difficulty|cannot pay|can not pay|too expensive|high fees|reduce",
+        "answer": "If you cannot pay the full amount, ask student accounts whether installments, a deadline extension or approved financial assistance are available. Prepare your fee voucher and a short explanation of your situation. Do you need installments or a fee reduction?",
+        "explain": "I mean your accounts office may have a formal payment arrangement; it is not guaranteed, and you should apply before the deadline."
+      },
+      {
+        "id": "refund",
+        "pattern": "refund|duplicate|double payment|paid twice|incorrect|wrong fee|overcharg\\w*",
+        "answer": "Keep your payment receipt and voucher, compare the amount charged with the official fee breakdown, and request a correction or refund from student accounts. Was the amount incorrect, or did you pay twice?",
+        "explain": "Keep evidence of the charge and payment so the accounts team can investigate the discrepancy."
+      },
+      {
+        "id": "amount",
+        "pattern": "how much|amount|cost|total|fee structure|breakdown",
+        "answer": "Fees depend on your program, semester, credit hours and any scholarships or charges. I don't have your fee records, so I cannot quote an exact amount. Which university and program, and are you asking about tuition alone or total fees?",
+        "explain": "The total may contain tuition and separate registration, lab or other charges; I need the official fee schedule to give an amount."
+      },
+      {
+        "id": "deadline",
+        "pattern": "when|deadline|due date|late|fine",
+        "answer": "The due date and late-payment policy depend on the university and semester. Use the date printed on your current fee voucher. If you may miss it, contact accounts before the deadline for an approved extension. Which semester's payment is this?",
+        "explain": "The voucher's due date is the authoritative date; an extension must be approved rather than assumed."
+      },
+      {
+        "id": "payment",
+        "pattern": "pay|voucher|challan|receipt|bank|online",
+        "answer": "Obtain your current fee voucher, verify your roll number and amount, pay using an approved method printed on the voucher, and save the receipt. If payment is not reflected, give the receipt reference to student accounts. Do you have the voucher already?",
+        "explain": "The voucher identifies the specific payment, and the receipt is your evidence if the payment is not recorded."
+      },
+      {
+        "id": "concern",
+        "pattern": "upset|angry|frustrat\\w*|hate|problem|issue|worried|unfair|complain\\w*",
+        "answer": "Let's narrow down the issue. Is your concern high tuition, an incorrect fee voucher, the payment deadline, or installment options? I can guide you through the appropriate next step.",
+        "explain": "I need to identify the specific fee problem first so I can give you the right guidance instead of a generic reply."
+      }
+    ]
+  },
+  "examinations and results": {
+    "default": "I can help with exam schedules, result announcements, transcripts and rechecking. Do you need the examination date sheet, result publication date, or help with a particular result?",
+    "details": [
+      {
+        "id": "rechecking",
+        "pattern": "recheck|rechecking|recount|appeal|discrepanc\\w*|wrong marks|incorrect marks",
+        "answer": "For a result discrepancy, save your result, note the course and exam session, and apply through the university's official rechecking or review procedure before its deadline. Rechecking rules do not always include re-marking. Which course or issue is involved?",
+        "explain": "A recheck often verifies totaling or recording; whether the work itself is reassessed depends on the institution's rules."
+      },
+      {
+        "id": "transcript",
+        "pattern": "transcript|grade report|degree record",
+        "answer": "A transcript records your courses, grades and credits. Request an official copy through the examination or registrar service; verify your student ID and any required fee. Do you need an official transcript or just semester grades?",
+        "explain": "An official transcript is a university-issued record, distinct from an informal screenshot of grades."
+      },
+      {
+        "id": "result_date",
+        "pattern": "(?:result|results|grades|marks).*(?:when|out|date|announce|release|publish|show)|(?:when|date|release|announce|publish).*(?:result|results|grades|marks)",
+        "answer": "Result publication depends on the university, exam type and semester. I don't have a verified announcement date, so I won't guess. Which university and semester, and are these midterm or final results?",
+        "explain": "I mean the actual release date depends on which exam session you took. I need that information before I can guide you more precisely."
+      },
+      {
+        "id": "timetable",
+        "pattern": "timetable|date sheet|datesheet|schedule|exam date|exam time",
+        "answer": "An examination timetable lists the date, time, course and exam venue for each paper. Is this your examination date sheet or regular class timetable? Which semester and program?",
+        "explain": "An exam date sheet is different from a regular class schedule; both depend on your program and semester."
+      },
+      {
+        "id": "results",
+        "pattern": "results?|marks?|grades?|gpa|cgpa",
+        "answer": "When results are released, match your student ID, course codes and grades against the official record. If something is missing, note the course and exam session so the examination office can resolve it. Are you asking when results will be released or how to view your grades?",
+        "explain": "I can explain how to read your results or help with publication and missing grades; the official result itself must come from your university."
+      }
+    ]
+  },
+  "scholarships and financial aid": {
+    "default": "Scholarships can be merit-based, need-based or linked to a specific program. Compare the eligibility and coverage, prepare supporting documents, and apply before the relevant deadline. Are you seeking merit-based or financial-need assistance?",
+    "details": [
+      {
+        "id": "docs",
+        "pattern": "documents?|income|evidence|certificate|proof",
+        "answer": "Scholarship documents commonly include academic records, identification and, for need-based aid, evidence of household income or expenses. Use the specific scholarship's checklist. Are you applying for merit or need-based aid?",
+        "explain": "Different scholarship types require different evidence; need-based applications often ask for financial documents."
+      },
+      {
+        "id": "eligibility",
+        "pattern": "eligib\\w*|merit|need based|qualify|criteria|requirements",
+        "answer": "Merit awards usually consider academic performance; need-based awards consider financial circumstances. Some have program or enrollment restrictions. Which kind of scholarship are you interested in?",
+        "explain": "Merit and financial need are different eligibility routes; meeting one does not automatically guarantee an award."
+      },
+      {
+        "id": "deadline",
+        "pattern": "when|date|deadline|last date",
+        "answer": "Scholarship deadlines vary by award and semester. I don't have a verified award schedule. Which university and scholarship scheme are you referring to?",
+        "explain": "The specific award and semester determine the timeline."
+      },
+      {
+        "id": "apply",
+        "pattern": "apply|application|process|how",
+        "answer": "Identify available awards, compare eligibility and coverage, gather supporting documents, submit the application by its deadline, and keep the confirmation. Are you looking for merit-based aid, need-based aid, or a fee waiver?",
+        "explain": "The application starts by selecting an award you qualify for, then submitting its required evidence."
+      }
+    ]
+  },
+  "courses and registration": {
+    "default": "Course registration normally involves checking your study plan and prerequisites, selecting available sections, avoiding timetable conflicts, and submitting your selection for approval. Are you registering, choosing an elective, or changing a course?",
+    "details": [
+      {
+        "id": "schedule",
+        "pattern": "timetable|class schedule|classes|sections",
+        "answer": "A class timetable lists course sections, class times and rooms. Choose sections that fit your study plan without conflicts. Which program and semester are you checking?",
+        "explain": "Course sections can have different lecture times; choose one that does not overlap with your other classes."
+      },
+      {
+        "id": "change",
+        "pattern": "add drop|drop|withdraw|change",
+        "answer": "Before adding or dropping a course, check the applicable deadline, prerequisite and credit-hour requirements. Ask your academic adviser if the change affects progression or fees. Which course do you want to change?",
+        "explain": "An approved add/drop period lets you change selections, but withdrawal rules and consequences may differ."
+      },
+      {
+        "id": "prerequisite",
+        "pattern": "prerequisite|credit hours|electives?|study plan",
+        "answer": "Use your program study plan to check required subjects, completed prerequisites and remaining credit requirements. Select electives that meet your degree rules and interests. Which semester or elective are you deciding about?",
+        "explain": "A prerequisite is a course or condition you must complete before registering for another course."
+      },
+      {
+        "id": "register",
+        "pattern": "register|registration|enrol|select|how",
+        "answer": "Choose courses from your approved study plan, check prerequisites and available sections, avoid timetable conflicts, and submit registration before the deadline. Save the registration confirmation. Which semester are you registering for?",
+        "explain": "Registration is the formal selection of courses and sections for the semester."
+      }
+    ]
+  },
+  "campus facilities and student services": {
+    "default": "Student services can help with library access, accommodation, transportation, student ID cards and wellbeing support. Which service do you need, and on which campus?",
+    "details": [
+      {
+        "id": "library",
+        "pattern": "library|libraries|borrow|books",
+        "answer": "For library access, bring your student ID and check the borrowing rules. Search the library catalogue for the book or resource you need, and note any return date. Are you asking about book borrowing or digital resources?",
+        "explain": "Your student ID usually confirms eligibility; borrowing periods and access rules depend on the library."
+      },
+      {
+        "id": "hostel",
+        "pattern": "hostel|accommodation|room|housing",
+        "answer": "For accommodation, ask about availability, eligibility, fees, application requirements and move-in dates. Avoid paying a deposit until you have verified the official process. Which campus and type of accommodation do you need?",
+        "explain": "Hostel places and charges vary; the official accommodation service can confirm availability."
+      },
+      {
+        "id": "transport",
+        "pattern": "transport|shuttle|bus|route",
+        "answer": "Campus transport normally operates by assigned routes, stops and schedules. Find your campus and preferred route, then ask the transport office about availability, registration and charges. Which campus and area are you travelling from?",
+        "explain": "The route and timetable depend on your start location and campus."
+      },
+      {
+        "id": "id",
+        "pattern": "student id|id card|card lost",
+        "answer": "If your student card is lost or damaged, report this to student services and request a replacement. Be ready to verify your student identity and follow any applicable replacement procedure. Is your card lost or do you need your first card?",
+        "explain": "Student services must verify your identity before issuing a replacement."
+      },
+      {
+        "id": "wellbeing",
+        "pattern": "counsel|wellbeing|support",
+        "answer": "Student support or counselling services can help with academic stress and personal difficulties. You can ask for a confidential appointment and clarify how bookings work. Are you looking for academic advice or student wellbeing support?",
+        "explain": "Student wellbeing services can help you find support; academic advisers can assist with study-specific concerns."
+      }
+    ]
+  }
+}
+
+</gradio-file>
+<gradio-file name="lite_models.py">
+"""Async model adapters for the browser's Python (Pyodide) runtime."""
+
+RUNTIME_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1"
+INTENT_MODEL = "Xenova/mobilebert-uncased-mnli"
+SENTIMENT_MODEL = "Xenova/twitter-roberta-base-sentiment-latest"
+
+
+class BrowserModels:
+    """Lazy-load the models once; retry loading after a failure."""
+
+    def __init__(self):
+        self.runtime = None
+        self.pipelines = {}
+
+    async def _pipeline(self, task, model):
+        from js import Object
+        from pyodide.code import run_js
+        from pyodide.ffi import to_js
+
+        if self.runtime is None:
+            runtime = await run_js(f"import({RUNTIME_URL!r})")
+            runtime.env.allowLocalModels = False
+            runtime.env.useBrowserCache = True
+            runtime.env.backends.onnx.wasm.numThreads = 1
+            self.runtime = runtime
+        if task not in self.pipelines:
+            options = to_js({"device": "wasm", "dtype": "q8"},
+                            dict_converter=Object.fromEntries)
+            self.pipelines[task] = await self.runtime.pipeline(task, model, options)
+        return self.pipelines[task]
+
+    async def classify(self, text, labels):
+        """Pre: validated text, nonempty labels. Post: label and confidence."""
+        from js import Object
+        from pyodide.ffi import to_js
+
+        pipeline = await self._pipeline("zero-shot-classification", INTENT_MODEL)
+        options = to_js({"multi_label": False}, dict_converter=Object.fromEntries)
+        result = (await pipeline(text, to_js(list(labels)), options)).to_py()
+        return str(result["labels"][0]), float(result["scores"][0])
+
+    async def sentiment(self, text):
+        """Pre: validated text. Post: sentiment label and confidence."""
+        pipeline = await self._pipeline("text-classification", SENTIMENT_MODEL)
+        result = (await pipeline(text)).to_py()[0]
+        return str(result["label"]).lower(), float(result["score"])
+
+</gradio-file>
+<gradio-file name="lite_logic.py">
+"""Adapt asynchronous browser inference to the original tested Python chatbot."""
+from chatbot import StudentChatbot, Reply, INVALID_INPUT, UNAVAILABLE, NOT_ANALYZED
+from conversation import ConversationContext, SEMANTIC_LABELS, contextual_reply, follow_up_context
+from faq import FAQ, HELP, OTHER, normalize_message, route_message
+from models import detect_language
+from validation import InputError, validate_input
+
+SHORT_FOLLOW_UPS = frozenset({"when", "how much", "what documents", "which documents",
+                              "and when", "how", "and how"})
+
+
+class LiteChatbot:
+    """Per-message predictions are passed to the existing synchronous business logic."""
+
+    def __init__(self, adapter, language_detector=detect_language):
+        self.adapter = adapter
+        self.language_detector = language_detector
+
+    async def respond(self, text, context=None):
+        """Pre: untrusted text. Post: a Reply with next context or safe error."""
+        context = context or ConversationContext()
+        try:
+            clean = validate_input(text, self.language_detector)
+        except InputError as exc:
+            return Reply(str(exc), INVALID_INPUT, NOT_ANALYZED, context=context)
+        except Exception:
+            return Reply("The AI service is temporarily unavailable. Please try again.",
+                         UNAVAILABLE, NOT_ANALYZED, context=context)
+
+        direct, _ = route_message(clean)
+        intent = None
+        tone = None
+        try:
+            if direct is None:
+                intent = await self.adapter.classify(clean, tuple(FAQ))
+                tone = await self.adapter.sentiment(clean)
+            elif direct[1] in {OTHER, HELP}:
+                normalized = normalize_message(clean)
+                short_followup = follow_up_context(clean, context) and normalized in SHORT_FOLLOW_UPS
+                if not short_followup and contextual_reply(clean, context) is None and len(normalized.split()) &gt;= 3:
+                    try:
+                        intent = await self.adapter.classify(clean, SEMANTIC_LABELS)
+                    except Exception:
+                        pass  # Optional model routing must not break a basic fallback.
+        except Exception:
+            return Reply("The AI service is temporarily unavailable. Please try again.",
+                         UNAVAILABLE, NOT_ANALYZED, context=context)
+
+        def classify(_text, _labels):
+            if intent is None:
+                raise RuntimeError("No classification output")
+            return intent
+
+        def sentiment(_text):
+            if tone is None:
+                raise RuntimeError("No sentiment output")
+            return tone
+
+        bot = StudentChatbot(classify, sentiment, self.language_detector)
+        return bot.respond(clean, context)
+
+</gradio-file>
+<gradio-file name="app.py" entrypoint>
+"""Gradio-Lite front end; all response construction is handled by Python."""
+import gradio as gr
+from chatbot import INVALID_INPUT
+from conversation import ConversationContext
+from lite_logic import LiteChatbot
+from lite_models import BrowserModels
+from validation import MAX_LENGTH
+
+bot = LiteChatbot(BrowserModels())
+
+
+def format_prediction(label, score):
+    return label.title() if score is None else f"{label.title()} ({score:.0%})"
+
+
+async def send(message, history, context):
+    result = await bot.respond(message, context)
+    history = list(history or [])[-18:]
+    if result.intent != INVALID_INPUT:
+        history.append({"role": "user", "content": message.strip()})
+    history.append({"role": "assistant", "content": result.answer})
+    return ("", history, format_prediction(result.intent, result.intent_score),
+            format_prediction(result.sentiment, result.sentiment_score), result.context)
+
+
+with gr.Blocks(title="Student Helpdesk AI | Python") as demo:
+    context = gr.State(ConversationContext())
+    gr.Markdown("# Student Helpdesk AI\nPython chatbot powered by Gradio-Lite. Ask about university services in English.")
+    with gr.Row():
+        with gr.Column(scale=3):
+            chat = gr.Chatbot(type="messages", height=410, label="Conversation", sanitize_html=True)
+            message = gr.Textbox(label=f"Your question (max {MAX_LENGTH} characters)",
+                                 placeholder="How do I apply for admission?", lines=2)
+            with gr.Row():
+                submit = gr.Button("Send", variant="primary")
+                clear = gr.Button("Clear")
+        with gr.Column(scale=1):
+            gr.Markdown("### AI analysis")
+            intent = gr.Textbox(label="Detected topic", interactive=False)
+            sentiment = gr.Textbox(label="Detected sentiment", interactive=False)
+            gr.Markdown("The first university question may take time to download both models. Do not share private student information. Confidence scores are estimates.")
+    inputs = [message, chat, context]
+    outputs = [message, chat, intent, sentiment, context]
+    submit.click(send, inputs, outputs, concurrency_limit=1, concurrency_id="inference")
+    message.submit(send, inputs, outputs, concurrency_limit=1, concurrency_id="inference")
+    clear.click(lambda: ("", [], "", "", ConversationContext()), outputs=outputs)
+
+demo.launch()
+
+</gradio-file>
+</gradio-lite>
+</body></html>
