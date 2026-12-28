@@ -12,6 +12,7 @@
 <p id="status" class="status" role="status">Loading Python runtime…</p></section>
 <aside class="panel"><h2>AI analysis</h2><div class="metric"><b>Detected topic</b><span id="topic">—</span></div><div class="metric"><b>Detected sentiment</b><span id="sentiment">—</span></div><p class="note">Two pretrained Hugging Face models: MobileBERT topic classification and RoBERTa sentiment analysis. The first model request may take time to download.</p><p class="note">General guidance only; confidence scores are estimates. Do not enter private information.</p><p class="note">Python runs via Pyodide; the model adapter uses browser-compatible Transformers.js. This fallback does not depend on Gradio-Lite.</p></aside></div></main>
 <script>
+/* MODEL_BRIDGE */
 const sources = /* PYTHON_MODULES */;
 const byId = id => document.getElementById(id);
 const chat = byId('chat'), question = byId('question'), send = byId('send'), clear = byId('clear'), status = byId('status');

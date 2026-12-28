@@ -31,9 +31,13 @@ class BrowserModels:
 
     async def classify(self, text, labels):
         """Pre: validated text, nonempty labels. Post: label and confidence."""
+        import js
         from js import Object
         from pyodide.ffi import to_js
 
+        if hasattr(js, "browserModelAdapter"):
+            result = await js.browserModelAdapter.classify(text, to_js(list(labels)))
+            return str(result.label), float(result.score)
         pipeline = await self._pipeline("zero-shot-classification", INTENT_MODEL)
         options = to_js({"multi_label": False}, dict_converter=Object.fromEntries)
         result = (await pipeline(text, to_js(list(labels)), options)).to_py()
@@ -41,6 +45,10 @@ class BrowserModels:
 
     async def sentiment(self, text):
         """Pre: validated text. Post: sentiment label and confidence."""
+        import js
+        if hasattr(js, "browserModelAdapter"):
+            result = await js.browserModelAdapter.sentiment(text)
+            return str(result.label).lower(), float(result.score)
         pipeline = await self._pipeline("text-classification", SENTIMENT_MODEL)
         result = (await pipeline(text)).to_py()[0]
         return str(result["label"]).lower(), float(result["score"])
